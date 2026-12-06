@@ -1,0 +1,479 @@
+<rml>
+<head>
+<title>RmlUi issue 14 visual regression</title>
+<style>
+body {
+	position: absolute; left: 24px; top: 62px; width: 1110px; height: 830px;
+	margin: 0; padding: 0; overflow: hidden;
+	font-family: "Open Sans SemiBold"; font-weight: 600; font-size: 15px; color: #eef4fa;
+}
+.panel {
+	position: absolute; background-color: #202d3b;
+	border-width: 1px; border-color: #536a7e;
+	border-radius: 12px; padding: 12px; box-sizing: border-box;
+}
+.heading { font-size: 19px; color: #90e2d0; }
+.note { color: #b7c8d8; font-size: 13px; }
+.transforms { left: 0; top: 0; width: 535px; height: 250px; }
+.alpha { left: 550px; top: 0; width: 535px; height: 250px; background-color: rgba(32, 45, 59, 0.14); }
+.filters { left: 0; top: 265px; width: 535px; height: 250px; }
+.clip { left: 550px; top: 265px; width: 535px; height: 250px; }
+.input { left: 0; top: 530px; width: 535px; height: 280px; }
+.stress { left: 550px; top: 530px; width: 535px; height: 280px; }
+
+.tile { position: absolute; width: 64px; height: 42px; border-radius: 7px; }
+.red { background-color: #ff5775; }
+.orange { background-color: #ffae57; }
+.blue { background-color: #579dff; }
+.mint { background-color: #49d9b0; }
+.rotate1 { transform: rotate(20deg); }
+.rotate2 { transform: rotate(-28deg) scale(1.1); }
+.rotate3 { transform: translate(4px, -5px) scale(0.82); }
+
+.alpha-card {
+	position: absolute; left: 22px; top: 74px; width: 210px; height: 126px;
+	background-color: rgba(235, 78, 140, 0.48); border-radius: 15px;
+	box-shadow: 0 0 22px rgba(255, 91, 166, 0.55);
+}
+.alpha-inner {
+	position: absolute; left: 54px; top: 35px; width: 120px; height: 62px;
+	background-color: rgba(65, 225, 198, 0.55); border-radius: 14px;
+}
+.shadow-text {
+	position: absolute; left: 260px; top: 88px; width: 240px; height: 48px;
+	font-size: 25px; color: #ffffff; box-shadow: 0 3px 4px rgba(0, 0, 0, 0.85);
+}
+.alpha-clear {
+	position: absolute; left: 260px; top: 142px; width: 240px; height: 40px;
+	background-color: rgba(255, 255, 255, 0.1); border-radius: 8px;
+}
+.alpha-image {
+	position: absolute; left: 405px; top: 143px; width: 96px; height: 72px;
+}
+
+.filter-a {
+	position: absolute; left: 25px; top: 80px; width: 190px; height: 95px;
+	background-color: #ff6a44; filter: blur(7px);
+}
+.filter-b {
+	position: absolute; left: 260px; top: 80px; width: 190px; height: 95px;
+	background-color: #4cd4bd; filter: brightness(1.5);
+}
+.clip-outer {
+	position: absolute; left: 28px; top: 72px; width: 205px; height: 132px;
+	overflow: hidden; border-radius: 24px; background-color: #31485b;
+}
+.clip-inner {
+	position: absolute; left: 40px; top: 14px; width: 260px; height: 100px;
+	background-color: #ffbe55; transform: rotate(-8deg);
+}
+.clip-nested {
+	position: absolute; left: 280px; top: 76px; width: 160px; height: 110px;
+	overflow: hidden; border-radius: 18px; background-color: #304357;
+}
+.clip-child {
+	position: absolute; left: 18px; top: 20px; width: 200px; height: 80px;
+	background-color: #a17bff;
+}
+.clip-soft {
+	position: absolute; left: 282px; top: 82px; width: 154px; height: 98px;
+	border-width: 3px; border-color: #77e7cd; border-radius: 20px;
+}
+
+.scroll {
+	position: absolute; left: 18px; top: 116px; width: 480px; height: 100px;
+	overflow: auto; background-color: #15212c;
+	border-width: 1px; border-color: #647c91;
+}
+.scroll-content { width: 900px; height: 280px; }
+.scroll-chip {
+	position: absolute; left: 300px; top: 205px; width: 140px; height: 48px;
+	background-color: #3acda8; border-radius: 9px;
+}
+.field {
+	position: absolute; left: 18px; top: 68px; width: 330px; height: 32px;
+	font-size: 18px; border-width: 2px; border-color: #69d7c1; background-color: #121b25;
+	color: white; padding: 4px;
+}
+.clickbox {
+	position: absolute; left: 370px; top: 67px; width: 125px; height: 38px;
+	background-color: #3d82e5; border-radius: 8px; text-align: center; padding-top: 9px;
+}
+.counter { position: absolute; left: 370px; top: 108px; width: 130px; height: 30px; color: #f7d37a; }
+
+.stress-cell { position: absolute; width: 16px; height: 16px; border-radius: 4px; background-color: #56d7b4; }
+</style>
+</head>
+<body>
+	<div class="panel transforms">
+		<div class="heading">1 · CSS transforms</div>
+		<div class="note">Rotate / scale / translate should all differ, not stack on transform 0.</div>
+		<div class="tile red rotate1" style="left:45px; top:100px;"/>
+		<div class="tile orange rotate2" style="left:150px; top:100px;"/>
+		<div class="tile blue rotate3" style="left:255px; top:100px;"/>
+		<div class="tile mint rotate1" style="left:360px; top:100px;"/>
+		<div class="tile blue rotate2" style="left:75px; top:170px;"/>
+		<div class="tile mint rotate3" style="left:200px; top:170px;"/>
+		<div class="tile red rotate2" style="left:325px; top:170px;"/>
+	</div>
+
+	<div class="panel alpha">
+		<div class="heading">2 · Premultiplied alpha</div>
+		<div class="note">Checkerboard/game should show through; no dark fringes around text or edges.</div>
+		<div class="alpha-card"><div class="alpha-inner"/></div>
+		<div class="shadow-text">Soft shadow · text</div>
+		<div class="alpha-clear"/>
+		<img class="alpha-image" src="res://alpha.png"/>
+	</div>
+
+	<div class="panel filters">
+		<div class="heading">3 · Filters</div>
+		<div class="note">Blur should be even horizontally and vertically. Unsupported brightness stays sharp.</div>
+		<div class="filter-a"/>
+		<div class="filter-b"/>
+	</div>
+
+	<div class="panel clip">
+		<div class="heading">4 · Clipping / stencil</div>
+		<div class="note">No overflow past rounded edges; nested and transformed masks stay in bounds.</div>
+		<div class="clip-outer"><div class="clip-inner"/></div>
+		<div class="clip-nested"><div class="clip-child"/></div>
+		<div class="clip-soft"/>
+	</div>
+
+	<div class="panel input">
+		<div class="heading">5 · Input routing</div>
+		<div class="note">Type in the field · wheel the scroll area · click exposed Godot controls below.</div>
+		<input class="field" type="text" value="Click here and type"/>
+		<div class="clickbox">RmlUi click</div>
+		<div class="counter">Use debugger log for events</div>
+		<div class="scroll"><div class="scroll-content"><div class="scroll-chip">Scroll both ways →</div></div></div>
+	</div>
+
+	<div class="panel stress">
+		<div class="heading">6 · Transform-buffer capacity</div>
+		<div class="note">320 distinct transformed elements — this exceeds the old 128-element limit.</div>
+		<!-- 320 uniquely positioned elements exercise transform buffer growth. -->
+		<div class="stress-cell" style="left:20px; top:93px; transform:rotate(-15deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:93px; transform:rotate(-2deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:93px; transform:rotate(11deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:93px; transform:rotate(-7deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:93px; transform:rotate(6deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:93px; transform:rotate(-12deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:93px; transform:rotate(1deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:93px; transform:rotate(14deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:93px; transform:rotate(-4deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:93px; transform:rotate(9deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:93px; transform:rotate(-9deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:93px; transform:rotate(4deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:93px; transform:rotate(-14deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:93px; transform:rotate(-1deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:93px; transform:rotate(12deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:93px; transform:rotate(-6deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:93px; transform:rotate(7deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:93px; transform:rotate(-11deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:93px; transform:rotate(2deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:93px; transform:rotate(15deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:115px; transform:rotate(-3deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:115px; transform:rotate(10deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:115px; transform:rotate(-8deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:115px; transform:rotate(5deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:115px; transform:rotate(-13deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:115px; transform:rotate(0deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:115px; transform:rotate(13deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:115px; transform:rotate(-5deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:115px; transform:rotate(8deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:115px; transform:rotate(-10deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:115px; transform:rotate(3deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:115px; transform:rotate(-15deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:115px; transform:rotate(-2deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:115px; transform:rotate(11deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:115px; transform:rotate(-7deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:115px; transform:rotate(6deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:115px; transform:rotate(-12deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:115px; transform:rotate(1deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:115px; transform:rotate(14deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:115px; transform:rotate(-4deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:137px; transform:rotate(9deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:137px; transform:rotate(-9deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:137px; transform:rotate(4deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:137px; transform:rotate(-14deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:137px; transform:rotate(-1deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:137px; transform:rotate(12deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:137px; transform:rotate(-6deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:137px; transform:rotate(7deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:137px; transform:rotate(-11deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:137px; transform:rotate(2deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:137px; transform:rotate(15deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:137px; transform:rotate(-3deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:137px; transform:rotate(10deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:137px; transform:rotate(-8deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:137px; transform:rotate(5deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:137px; transform:rotate(-13deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:137px; transform:rotate(0deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:137px; transform:rotate(13deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:137px; transform:rotate(-5deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:137px; transform:rotate(8deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:159px; transform:rotate(-10deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:159px; transform:rotate(3deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:159px; transform:rotate(-15deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:159px; transform:rotate(-2deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:159px; transform:rotate(11deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:159px; transform:rotate(-7deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:159px; transform:rotate(6deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:159px; transform:rotate(-12deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:159px; transform:rotate(1deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:159px; transform:rotate(14deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:159px; transform:rotate(-4deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:159px; transform:rotate(9deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:159px; transform:rotate(-9deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:159px; transform:rotate(4deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:159px; transform:rotate(-14deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:159px; transform:rotate(-1deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:159px; transform:rotate(12deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:159px; transform:rotate(-6deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:159px; transform:rotate(7deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:159px; transform:rotate(-11deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:181px; transform:rotate(2deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:181px; transform:rotate(15deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:181px; transform:rotate(-3deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:181px; transform:rotate(10deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:181px; transform:rotate(-8deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:181px; transform:rotate(5deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:181px; transform:rotate(-13deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:181px; transform:rotate(0deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:181px; transform:rotate(13deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:181px; transform:rotate(-5deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:181px; transform:rotate(8deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:181px; transform:rotate(-10deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:181px; transform:rotate(3deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:181px; transform:rotate(-15deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:181px; transform:rotate(-2deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:181px; transform:rotate(11deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:181px; transform:rotate(-7deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:181px; transform:rotate(6deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:181px; transform:rotate(-12deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:181px; transform:rotate(1deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:203px; transform:rotate(14deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:203px; transform:rotate(-4deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:203px; transform:rotate(9deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:203px; transform:rotate(-9deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:203px; transform:rotate(4deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:203px; transform:rotate(-14deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:203px; transform:rotate(-1deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:203px; transform:rotate(12deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:203px; transform:rotate(-6deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:203px; transform:rotate(7deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:203px; transform:rotate(-11deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:203px; transform:rotate(2deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:203px; transform:rotate(15deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:203px; transform:rotate(-3deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:203px; transform:rotate(10deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:203px; transform:rotate(-8deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:203px; transform:rotate(5deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:203px; transform:rotate(-13deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:203px; transform:rotate(0deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:203px; transform:rotate(13deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:225px; transform:rotate(-5deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:225px; transform:rotate(8deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:225px; transform:rotate(-10deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:225px; transform:rotate(3deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:225px; transform:rotate(-15deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:225px; transform:rotate(-2deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:225px; transform:rotate(11deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:225px; transform:rotate(-7deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:225px; transform:rotate(6deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:225px; transform:rotate(-12deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:225px; transform:rotate(1deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:225px; transform:rotate(14deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:225px; transform:rotate(-4deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:225px; transform:rotate(9deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:225px; transform:rotate(-9deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:225px; transform:rotate(4deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:225px; transform:rotate(-14deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:225px; transform:rotate(-1deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:225px; transform:rotate(12deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:225px; transform:rotate(-6deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:247px; transform:rotate(7deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:247px; transform:rotate(-11deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:247px; transform:rotate(2deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:247px; transform:rotate(15deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:247px; transform:rotate(-3deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:247px; transform:rotate(10deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:247px; transform:rotate(-8deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:247px; transform:rotate(5deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:247px; transform:rotate(-13deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:247px; transform:rotate(0deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:247px; transform:rotate(13deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:247px; transform:rotate(-5deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:247px; transform:rotate(8deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:247px; transform:rotate(-10deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:247px; transform:rotate(3deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:247px; transform:rotate(-15deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:247px; transform:rotate(-2deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:247px; transform:rotate(11deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:247px; transform:rotate(-7deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:247px; transform:rotate(6deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:269px; transform:rotate(-12deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:269px; transform:rotate(1deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:269px; transform:rotate(14deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:269px; transform:rotate(-4deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:269px; transform:rotate(9deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:269px; transform:rotate(-9deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:269px; transform:rotate(4deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:269px; transform:rotate(-14deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:269px; transform:rotate(-1deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:269px; transform:rotate(12deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:269px; transform:rotate(-6deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:269px; transform:rotate(7deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:269px; transform:rotate(-11deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:269px; transform:rotate(2deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:269px; transform:rotate(15deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:269px; transform:rotate(-3deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:269px; transform:rotate(10deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:269px; transform:rotate(-8deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:269px; transform:rotate(5deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:269px; transform:rotate(-13deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:291px; transform:rotate(0deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:291px; transform:rotate(13deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:291px; transform:rotate(-5deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:291px; transform:rotate(8deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:291px; transform:rotate(-10deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:291px; transform:rotate(3deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:291px; transform:rotate(-15deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:291px; transform:rotate(-2deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:291px; transform:rotate(11deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:291px; transform:rotate(-7deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:291px; transform:rotate(6deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:291px; transform:rotate(-12deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:291px; transform:rotate(1deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:291px; transform:rotate(14deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:291px; transform:rotate(-4deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:291px; transform:rotate(9deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:291px; transform:rotate(-9deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:291px; transform:rotate(4deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:291px; transform:rotate(-14deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:291px; transform:rotate(-1deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:313px; transform:rotate(12deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:313px; transform:rotate(-6deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:313px; transform:rotate(7deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:313px; transform:rotate(-11deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:313px; transform:rotate(2deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:313px; transform:rotate(15deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:313px; transform:rotate(-3deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:313px; transform:rotate(10deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:313px; transform:rotate(-8deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:313px; transform:rotate(5deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:313px; transform:rotate(-13deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:313px; transform:rotate(0deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:313px; transform:rotate(13deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:313px; transform:rotate(-5deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:313px; transform:rotate(8deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:313px; transform:rotate(-10deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:313px; transform:rotate(3deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:313px; transform:rotate(-15deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:313px; transform:rotate(-2deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:313px; transform:rotate(11deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:335px; transform:rotate(-7deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:335px; transform:rotate(6deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:335px; transform:rotate(-12deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:335px; transform:rotate(1deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:335px; transform:rotate(14deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:335px; transform:rotate(-4deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:335px; transform:rotate(9deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:335px; transform:rotate(-9deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:335px; transform:rotate(4deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:335px; transform:rotate(-14deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:335px; transform:rotate(-1deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:335px; transform:rotate(12deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:335px; transform:rotate(-6deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:335px; transform:rotate(7deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:335px; transform:rotate(-11deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:335px; transform:rotate(2deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:335px; transform:rotate(15deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:335px; transform:rotate(-3deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:335px; transform:rotate(10deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:335px; transform:rotate(-8deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:357px; transform:rotate(5deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:357px; transform:rotate(-13deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:357px; transform:rotate(0deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:357px; transform:rotate(13deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:357px; transform:rotate(-5deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:357px; transform:rotate(8deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:357px; transform:rotate(-10deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:357px; transform:rotate(3deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:357px; transform:rotate(-15deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:357px; transform:rotate(-2deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:357px; transform:rotate(11deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:357px; transform:rotate(-7deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:357px; transform:rotate(6deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:357px; transform:rotate(-12deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:357px; transform:rotate(1deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:357px; transform:rotate(14deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:357px; transform:rotate(-4deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:357px; transform:rotate(9deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:357px; transform:rotate(-9deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:357px; transform:rotate(4deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:379px; transform:rotate(-14deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:379px; transform:rotate(-1deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:379px; transform:rotate(12deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:379px; transform:rotate(-6deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:379px; transform:rotate(7deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:379px; transform:rotate(-11deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:379px; transform:rotate(2deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:379px; transform:rotate(15deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:379px; transform:rotate(-3deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:379px; transform:rotate(10deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:379px; transform:rotate(-8deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:379px; transform:rotate(5deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:379px; transform:rotate(-13deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:379px; transform:rotate(0deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:379px; transform:rotate(13deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:379px; transform:rotate(-5deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:379px; transform:rotate(8deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:379px; transform:rotate(-10deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:379px; transform:rotate(3deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:379px; transform:rotate(-15deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:401px; transform:rotate(-2deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:401px; transform:rotate(11deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:401px; transform:rotate(-7deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:401px; transform:rotate(6deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:401px; transform:rotate(-12deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:401px; transform:rotate(1deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:401px; transform:rotate(14deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:401px; transform:rotate(-4deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:401px; transform:rotate(9deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:401px; transform:rotate(-9deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:401px; transform:rotate(4deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:401px; transform:rotate(-14deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:401px; transform:rotate(-1deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:401px; transform:rotate(12deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:401px; transform:rotate(-6deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:401px; transform:rotate(7deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:401px; transform:rotate(-11deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:401px; transform:rotate(2deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:401px; transform:rotate(15deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:401px; transform:rotate(-3deg) scale(1.07); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:20px; top:423px; transform:rotate(10deg) scale(0.75); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:43px; top:423px; transform:rotate(-8deg) scale(0.83); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:66px; top:423px; transform:rotate(5deg) scale(0.91); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:89px; top:423px; transform:rotate(-13deg) scale(0.99); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:112px; top:423px; transform:rotate(0deg) scale(1.07); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:135px; top:423px; transform:rotate(13deg) scale(0.75); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:158px; top:423px; transform:rotate(-5deg) scale(0.83); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:181px; top:423px; transform:rotate(8deg) scale(0.91); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:204px; top:423px; transform:rotate(-10deg) scale(0.99); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:227px; top:423px; transform:rotate(3deg) scale(1.07); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:250px; top:423px; transform:rotate(-15deg) scale(0.75); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:273px; top:423px; transform:rotate(-2deg) scale(0.83); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:296px; top:423px; transform:rotate(11deg) scale(0.91); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:319px; top:423px; transform:rotate(-7deg) scale(0.99); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:342px; top:423px; transform:rotate(6deg) scale(1.07); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:365px; top:423px; transform:rotate(-12deg) scale(0.75); background-color:#dd79e8;"/>
+		<div class="stress-cell" style="left:388px; top:423px; transform:rotate(1deg) scale(0.83); background-color:#56d7b4;"/>
+		<div class="stress-cell" style="left:411px; top:423px; transform:rotate(14deg) scale(0.91); background-color:#61a8ff;"/>
+		<div class="stress-cell" style="left:434px; top:423px; transform:rotate(-4deg) scale(0.99); background-color:#ffb755;"/>
+		<div class="stress-cell" style="left:457px; top:423px; transform:rotate(9deg) scale(1.07); background-color:#dd79e8;"/>
+	</div>
+</body>
+</rml>

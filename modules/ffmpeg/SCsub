@@ -18,6 +18,8 @@ module_obj = []
 excluded = []
 
 sources = [x for x in Glob("*.cpp") if str(x) not in excluded]
+if env["tests"]:
+    sources += Glob("tests/*.cpp")
 
 ffmpeg_path = env["ffmpeg_path"]
 

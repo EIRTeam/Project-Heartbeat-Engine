@@ -6,7 +6,7 @@
         {
             "label": "build",
             "type": "shell",
-            "command": "/home/eirexe/.local/opt/pyston/bin/scons",
+            "command": "scons",
             "args": ["profile=\"../misc/build_profiles/editor_dev_linux.py\"", "compiledb=\"yes\"", "use_lsan=yes"],
             "options": {
                 "cwd": "${workspaceFolder}/engine"

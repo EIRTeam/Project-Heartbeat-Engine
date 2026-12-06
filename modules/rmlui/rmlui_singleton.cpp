@@ -11,6 +11,7 @@
 #include "rmlui/thirdparty/RmlUi/Include/RmlUi/Core/StyleTypes.h"
 #include "rmlui/thirdparty/RmlUi/Source/Core/FontEngineDefault/FontEngineInterfaceDefault.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/resources/world_2d.h"
 #include "servers/display/display_server.h"
@@ -56,7 +57,11 @@ void RmlUiSingleton::init() {
     RID canvas = SceneTree::get_singleton()->get_root()->get_world_2d()->get_canvas();
     rs->canvas_item_set_parent(canvas_item, canvas);
 
-    SceneTree::get_singleton()->get_root()->connect("window_input", callable_mp(this, &RmlUiSingleton::_on_input));
+    RmlUiInputHandler *handler = memnew(RmlUiInputHandler);
+    handler->set_name("RmlUiInputHandler");
+    input_handler = handler->get_instance_id();
+    // Deferred because init() is usually called while the root is busy setting up children (e.g. from _ready).
+    SceneTree::get_singleton()->get_root()->call_deferred(SNAME("add_child"), handler, false, Node::INTERNAL_MODE_BACK);
     RenderingServer::get_singleton()->canvas_item_add_rendering_callback(canvas_item, callable_mp(this, &RmlUiSingleton::_draw_context_commands));
     initialized = true;
 }
@@ -80,10 +85,49 @@ void RmlUiSingleton::_draw_context_commands(RenderCanvasDataRD *p_data) {
     render_interface->render();
 }
 
-void RmlUiSingleton::_on_input(const Ref<InputEvent> &p_event) {
+bool RmlUiSingleton::_on_input(const Ref<InputEvent> &p_event) {
+    ERR_FAIL_COND_V(!initialized || context == nullptr, false);
+    return RmlGodot::process_event(context, p_event);
+}
+
+void RmlUiSingleton::_on_mouse_exit() {
     ERR_FAIL_COND(!initialized || context == nullptr);
-    if (RmlGodot::process_event(context, p_event)) {
-        SceneTree::get_singleton()->get_root()->set_input_as_handled();
+    RmlGodot::process_mouse_leave(context);
+}
+
+void RmlUiInputHandler::_notification(int p_what) {
+    switch (p_what) {
+        case NOTIFICATION_READY: {
+            set_process_input(true);
+        } break;
+        case NOTIFICATION_WM_MOUSE_EXIT: {
+            RmlUiSingleton *rml = RmlUiSingleton::get_singleton();
+            if (rml != nullptr) {
+                rml->_on_mouse_exit();
+            }
+        } break;
+    }
+}
+
+void RmlUiInputHandler::input(const Ref<InputEvent> &p_event) {
+    RmlUiSingleton *rml = RmlUiSingleton::get_singleton();
+    if (rml == nullptr) {
+        return;
+    }
+
+    Viewport *viewport = get_viewport();
+    Ref<InputEvent> event = p_event;
+
+    // The viewport converts mouse events to canvas coordinates, but the RmlUi context is sized
+    // to the window, so convert them back.
+    if (Ref<InputEventMouse> mouse_event = p_event; mouse_event.is_valid()) {
+        Ref<InputEventMouse> window_event = mouse_event->xformed_by(viewport->get_final_transform());
+        window_event->set_global_position(window_event->get_position());
+        event = window_event;
+    }
+
+    if (rml->_on_input(event)) {
+        viewport->set_input_as_handled();
     }
 }
 
@@ -141,6 +185,13 @@ RmlUiSingleton::~RmlUiSingleton() {
     }
     if (canvas_item.is_valid()) {
         RS::get_singleton()->free_rid(canvas_item);
+    }
+
+    if (Node *handler = ObjectDB::get_instance<Node>(input_handler)) {
+        if (handler->get_parent() != nullptr) {
+            handler->get_parent()->remove_child(handler);
+        }
+        memdelete(handler);
     }
 
     initialized = false;

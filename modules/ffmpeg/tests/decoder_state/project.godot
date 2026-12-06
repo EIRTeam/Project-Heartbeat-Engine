@@ -1,0 +1,7 @@
+config_version=5
+
+[application]
+config/name="FFmpeg decoder state stress test"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

@@ -622,6 +622,14 @@ Error VideoDecoder::recreate_codec_context() {
 }
 
 void VideoDecoder::_seek_command(double p_target_timestamp, bool p_preserve_preroll) {
+	// This request may have been queued just before the worker faulted. Let the
+	// command complete (including synchronous callers) without reviving it.
+	if (get_decoder_state() == DecoderState::FAULTED) {
+		seek_in_progress.clear();
+		skip_current_outputs.clear();
+		return;
+	}
+
 	seek_in_progress.set();
 	avcodec_flush_buffers(video_codec_context);
 	av_seek_frame(format_context, video_stream->index, (long)(p_target_timestamp / video_time_base_in_seconds / 1000.0), AVSEEK_FLAG_BACKWARD);
@@ -633,39 +641,30 @@ void VideoDecoder::_seek_command(double p_target_timestamp, bool p_preserve_prer
 	skip_output_until_time = p_target_timestamp;
 	preserve_seek_preroll = p_preserve_preroll;
 	seek_preroll_frame.unref();
-	decoder_state = DecoderState::READY;
 	skip_current_outputs.clear();
+	decoder_state.store(DecoderState::READY);
 }
 
-void VideoDecoder::_thread_func(void *userdata) {
-	VideoDecoder *decoder = (VideoDecoder *)userdata;
-	AVPacket *packet = av_packet_alloc();
-	AVFrame *receive_frame = av_frame_alloc();
-	if (packet == nullptr || receive_frame == nullptr) {
-		av_packet_free(&packet);
-		av_frame_free(&receive_frame);
-		return;
-	}
-
+void VideoDecoder::_thread_func(VideoDecoder *p_decoder, AVPacket *p_packet, AVFrame *p_receive_frame) {
 #ifdef GDEXTENSION
 	String video_decoding_str = vformat("Video decoding %d", OS::get_singleton()->get_thread_caller_id());
 #else
 	String video_decoding_str = vformat("Video decoding %d", Thread::get_caller_id());
 #endif
 	CharString str = video_decoding_str.utf8();
-	while (!decoder->thread_abort.is_set()) {
-		switch (decoder->decoder_state) {
+	while (!p_decoder->thread_abort.is_set()) {
+		switch (p_decoder->get_decoder_state()) {
 			case READY:
 			case RUNNING: {
-				decoder->decoded_frames_mutex->lock();
-				bool needs_frame = decoder->decoded_frames.size() < MAX_PENDING_FRAMES;
-				decoder->decoded_frames_mutex->unlock();
+				p_decoder->decoded_frames_mutex->lock();
+				bool needs_frame = p_decoder->decoded_frames.size() < MAX_PENDING_FRAMES;
+				p_decoder->decoded_frames_mutex->unlock();
 				if (needs_frame) {
 					FrameMarkStart(video_decoding);
-					decoder->_decode_next_frame(packet, receive_frame);
+					p_decoder->_decode_next_frame(p_packet, p_receive_frame);
 					FrameMarkEnd(video_decoding);
 				} else {
-					decoder->decoder_state = DecoderState::READY;
+					p_decoder->decoder_state.store(DecoderState::READY);
 					OS::get_singleton()->delay_usec(1000);
 				}
 			} break;
@@ -681,15 +680,20 @@ void VideoDecoder::_thread_func(void *userdata) {
 				ERR_PRINT("Invalid decoder state");
 			} break;
 		}
-		decoder->decoder_commands.flush_if_pending();
+		p_decoder->decoder_commands.flush_if_pending();
 	}
 
-	av_packet_free(&packet);
-	av_frame_free(&receive_frame);
+	av_packet_free(&p_packet);
+	av_frame_free(&p_receive_frame);
 
-	if (decoder->decoder_state != DecoderState::FAULTED) {
-		decoder->decoder_state = DecoderState::STOPPED;
+	if (p_decoder->get_decoder_state() != DecoderState::FAULTED) {
+		p_decoder->decoder_state.store(DecoderState::STOPPED);
 	}
+}
+
+void VideoDecoder::_set_faulted() {
+	seek_in_progress.clear();
+	decoder_state.store(DecoderState::FAULTED);
 }
 
 void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_frame) {
@@ -701,7 +705,7 @@ void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_fra
 	}
 
 	if (read_frame_result >= 0) {
-		decoder_state = DecoderState::RUNNING;
+		decoder_state.store(DecoderState::RUNNING);
 
 		bool unref_packet = true;
 
@@ -721,21 +725,30 @@ void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_fra
 			av_packet_unref(p_packet);
 		}
 	} else if (read_frame_result == AVERROR_EOF) {
-		_send_packet(video_codec_context, p_receive_frame, nullptr);
-		if (has_audio) {
-			_send_packet(audio_codec_context, p_receive_frame, nullptr);
-		}
-		seek_in_progress.clear();
-		if (looping) {
-			seek(0);
-		} else {
-			decoder_state = DecoderState::END_OF_STREAM;
-		}
+		_drain_at_end_of_stream(p_receive_frame);
 	} else if (read_frame_result == -EAGAIN) {
-		decoder_state = DecoderState::READY;
+		decoder_state.store(DecoderState::READY);
 		OS::get_singleton()->delay_usec(1000);
 	} else {
 		print_line(vformat("Failed to read data into avcodec packet: %s", ffmpeg_get_error_message(read_frame_result)));
+	}
+}
+
+void VideoDecoder::_drain_at_end_of_stream(AVFrame *p_receive_frame) {
+	_send_packet(video_codec_context, p_receive_frame, nullptr);
+	// Draining video can itself fail. Do not mask the fault as a clean EOF
+	// or try to loop a decoder that playback may need to replace.
+	if (get_decoder_state() == DecoderState::FAULTED) {
+		return;
+	}
+	if (has_audio) {
+		_send_packet(audio_codec_context, p_receive_frame, nullptr);
+	}
+	seek_in_progress.clear();
+	if (looping) {
+		seek(0);
+	} else {
+		decoder_state.store(DecoderState::END_OF_STREAM);
 	}
 }
 
@@ -759,7 +772,7 @@ int VideoDecoder::_send_packet(AVCodecContext *p_codec_context, AVFrame *p_recei
 	} else if (p_codec_context == video_codec_context) {
 		print_line(vformat("Failed to send avcodec packet: %s", ffmpeg_get_error_message(send_packet_result)));
 		if (vulkan_output_enabled && send_packet_result != AVERROR_EOF) {
-			decoder_state = DecoderState::FAULTED;
+			_set_faulted();
 		}
 	}
 
@@ -793,7 +806,7 @@ void VideoDecoder::_read_decoded_frames(AVFrame *p_received_frame) {
 			if (receive_frame_result != -EAGAIN && receive_frame_result != AVERROR_EOF) {
 				print_line(vformat("Failed to receive frame from avcodec: %s", ffmpeg_get_error_message(receive_frame_result)));
 				if (vulkan_output_enabled) {
-					decoder_state = DecoderState::FAULTED;
+					_set_faulted();
 				}
 			}
 
@@ -847,7 +860,7 @@ void VideoDecoder::_read_decoded_frames(AVFrame *p_received_frame) {
 #ifdef FFMPEG_GPU_DECODE_ENABLED
 		if (vulkan_output_enabled) {
 			if (frame->get_frame()->format != AV_PIX_FMT_VULKAN) {
-				decoder_state = DecoderState::FAULTED;
+				_set_faulted();
 				ERR_PRINT("Vulkan video output rejected a non-Vulkan frame. No CPU fallback is allowed.");
 				break;
 			}
@@ -1184,6 +1197,10 @@ String VideoDecoder::_codec_id_to_preferred_decoder_name(int p_codec_id) const {
 }
 
 void VideoDecoder::seek(double p_time, bool p_wait, bool p_preserve_preroll) {
+	if (get_decoder_state() == DecoderState::FAULTED) {
+		return;
+	}
+
 	seek_in_progress.set();
 	decoded_frames_mutex->lock();
 	audio_buffer_mutex->lock();
@@ -1203,11 +1220,11 @@ void VideoDecoder::seek(double p_time, bool p_wait, bool p_preserve_preroll) {
 }
 
 void VideoDecoder::start_decoding() {
-	ERR_FAIL_COND_MSG(thread != nullptr, "Cannot start decoding once already started");
+	ERR_FAIL_COND_MSG(thread != nullptr || get_decoder_state() == DecoderState::FAULTED, "Cannot start decoding once already started or faulted");
 #if defined(FFMPEG_ENGINE_MODULE) && !defined(FFMPEG_GPU_DECODE_ENABLED)
 	if (gpu_output_requested) {
-		decoder_state = DecoderState::FAULTED;
 		gpu_failure_reason = "This engine was built without Vulkan Video decoding support.";
+		_set_faulted();
 		if (decode_policy != DECODE_PREFER_GPU) {
 			ERR_PRINT(gpu_failure_reason + " CPU fallback is not enabled.");
 		}
@@ -1220,12 +1237,23 @@ void VideoDecoder::start_decoding() {
 		Error codec_context_create_error = recreate_codec_context();
 
 		if (video_stream == nullptr || codec_context_create_error != OK) {
-			decoder_state = DecoderState::FAULTED;
+			_set_faulted();
 			return;
 		}
 	}
 
-	thread = memnew(std::thread(_thread_func, this));
+	// Allocate before starting so failure cannot leave synchronous seeks
+	// waiting on a command queue whose worker has already exited.
+	AVPacket *packet = av_packet_alloc();
+	AVFrame *receive_frame = av_frame_alloc();
+	if (packet == nullptr || receive_frame == nullptr) {
+		av_packet_free(&packet);
+		av_frame_free(&receive_frame);
+		_set_faulted();
+		return;
+	}
+
+	thread = memnew(std::thread(_thread_func, this, packet, receive_frame));
 }
 
 void VideoDecoder::return_frames(Vector<Ref<DecodedFrame>> p_frames) {
@@ -1263,7 +1291,7 @@ Vector<Ref<DecodedAudioFrame>> VideoDecoder::get_decoded_audio_frames() {
 }
 
 VideoDecoder::DecoderState VideoDecoder::get_decoder_state() const {
-	return decoder_state;
+	return decoder_state.load();
 }
 
 double VideoDecoder::get_last_decoded_frame_time() const {
@@ -1271,7 +1299,7 @@ double VideoDecoder::get_last_decoded_frame_time() const {
 }
 
 bool VideoDecoder::is_running() const {
-	return decoder_state == DecoderState::RUNNING;
+	return get_decoder_state() == DecoderState::RUNNING;
 }
 
 double VideoDecoder::get_duration() const {
