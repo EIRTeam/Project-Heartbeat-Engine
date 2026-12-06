@@ -378,9 +378,10 @@ void FFmpegVideoStreamPlayback::update_internal(double p_delta) {
 		return;
 	}
 #ifdef FFMPEG_GPU_DECODE_ENABLED
+	const bool decoder_faulted = decoder->get_decoder_state() == VideoDecoder::FAULTED;
 	if (vulkan_converter.is_valid() &&
-			(static_cast<VulkanVideoConverter *>(vulkan_converter.ptr())->has_failed() || decoder->get_decoder_state() == VideoDecoder::FAULTED)) {
-		const String failure = decoder->get_decoder_state() == VideoDecoder::FAULTED ? "Vulkan decoder fault" : "Vulkan conversion failure";
+			(static_cast<VulkanVideoConverter *>(vulkan_converter.ptr())->has_failed() || decoder_faulted)) {
+		const String failure = decoder_faulted ? "Vulkan decoder fault" : "Vulkan conversion failure";
 		_report_gpu_failure(failure);
 		if (decode_policy == VideoDecoder::DECODE_PREFER_GPU) {
 			if (!paused && playback_clock.is_null()) {
@@ -413,13 +414,16 @@ void FFmpegVideoStreamPlayback::update_internal(double p_delta) {
 
 	// Collect before selecting a frame, not one update after it was due.
 	// Keep both producer and consumer queues bounded when the clock pauses.
+	// Observe EOF before collecting so frames published by the final drain
+	// cannot arrive between an empty collection and the EOF check.
+	const bool decoder_at_eof = decoder->get_decoder_state() == VideoDecoder::END_OF_STREAM;
 	if (available_frames.size() < 3) {
 		for (Ref<DecodedFrame> frame : decoder->get_decoded_frames()) {
 			available_frames.push_back(frame);
 		}
 	}
 
-	if (!paused && !external_clock && decoder->get_decoder_state() == VideoDecoder::DecoderState::END_OF_STREAM && available_frames.size() == 0) {
+	if (!paused && !external_clock && decoder_at_eof && available_frames.is_empty()) {
 		// if at the end of the stream but our playback enters a valid time region again, a seek operation is required to get the decoder back on track.
 		if (playback_position < decoder->get_last_decoded_frame_time()) {
 			seek_into_sync();

@@ -59,6 +59,7 @@ using namespace godot;
 #include "ffmpeg_codec.h"
 #include "ffmpeg_frame.h"
 
+#include <atomic>
 #include <thread>
 
 String ffmpeg_get_error_message(int p_error_code);
@@ -154,6 +155,8 @@ public:
 	};
 
 private:
+	friend struct VideoDecoderTestAccess;
+
 	FFmpegFrameFormat frame_format = FFmpegFrameFormat::RGBA8;
 	DecodePolicy decode_policy = DECODE_DEFAULT;
 	bool gpu_output_requested = false;
@@ -165,7 +168,9 @@ private:
 
 	SwsContext *sws_context = nullptr;
 	SwrContext *swr_context = nullptr;
-	DecoderState decoder_state = DecoderState::READY;
+	// Startup can publish a fault before the worker exists. Once started, only
+	// the worker changes the state; playback/control paths only observe it.
+	std::atomic<DecoderState> decoder_state{ DecoderState::READY };
 	mutable CommandQueueMT decoder_commands;
 	AVStream *video_stream = nullptr;
 	AVStream *audio_stream = nullptr;
@@ -213,8 +218,10 @@ private:
 #endif
 
 	void _seek_command(double p_target_timestamp, bool p_preserve_preroll);
-	static void _thread_func(void *userdata);
+	static void _thread_func(VideoDecoder *p_decoder, AVPacket *p_packet, AVFrame *p_receive_frame);
+	void _set_faulted();
 	void _decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_frame);
+	void _drain_at_end_of_stream(AVFrame *p_receive_frame);
 	int _send_packet(AVCodecContext *p_codec_context, AVFrame *p_receive_frame, AVPacket *p_packet);
 	void _try_disable_hw_decoding(int p_error_code);
 	void _read_decoded_frames(AVFrame *p_received_frame);
