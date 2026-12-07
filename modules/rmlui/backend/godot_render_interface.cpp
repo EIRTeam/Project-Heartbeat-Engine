@@ -80,33 +80,19 @@ void RenderInterface_Godot_RD::SetTransform(const Rml::Matrix4f* p_transform) {
         return;
     }
 
-	Projection proj;
-    proj.columns[0].coord[0] = p_transform->GetColumn(0).x;
-    proj.columns[0].coord[1] = p_transform->GetColumn(0).y;
-    proj.columns[0].coord[2] = p_transform->GetColumn(0).z;
-    proj.columns[0].coord[3] = p_transform->GetColumn(0).w;
+    ElementTransform transform;
+    for (int column = 0; column < 4; column++) {
+        const Rml::Vector4f column_data = p_transform->GetColumn(column);
+        transform.matrix[column * 4 + 0] = column_data.x;
+        transform.matrix[column * 4 + 1] = column_data.y;
+        transform.matrix[column * 4 + 2] = column_data.z;
+        transform.matrix[column * 4 + 3] = column_data.w;
+    }
 
-    proj.columns[1].coord[0] = p_transform->GetColumn(1).x;
-    proj.columns[1].coord[1] = p_transform->GetColumn(1).y;
-    proj.columns[1].coord[2] = p_transform->GetColumn(1).z;
-    proj.columns[1].coord[3] = p_transform->GetColumn(1).w;
-
-    proj.columns[2].coord[0] = p_transform->GetColumn(2).x;
-    proj.columns[2].coord[1] = p_transform->GetColumn(2).y;
-    proj.columns[2].coord[2] = p_transform->GetColumn(2).z;
-    proj.columns[2].coord[3] = p_transform->GetColumn(2).w;
-
-    proj.columns[3].coord[0] = p_transform->GetColumn(3).x;
-    proj.columns[3].coord[1] = p_transform->GetColumn(3).y;
-    proj.columns[3].coord[2] = p_transform->GetColumn(3).z;
-    proj.columns[3].coord[3] = p_transform->GetColumn(3).w;
-
-    ERR_FAIL_COND_MSG(element_transform_count >= MAX_ELEMENT_TRANSFORMS-1, "RmlUi: Ran out of transforms in the transform buffer!");
-
-    element_transforms[element_transform_count++].transform = proj;
+    element_transforms.push_back(transform);
 
     render_commands.push_back(SetTransformIndexCommand {
-        .transform_idx = element_transform_count-1
+        .transform_idx = (int)element_transforms.size() - 1
     });
 }
 
@@ -114,35 +100,35 @@ RD::FramebufferFormatID RenderInterface_Godot_RD::get_framebuffer_format() const
 	return layers.get_framebuffer_format();
 }
 
-void RenderInterface_Godot_RD::render_fullscreen_texture_quad(RID texture, Vector2 p_uv_scale, bool p_blend) {
+void RenderInterface_Godot_RD::render_fullscreen_texture_quad(RID p_texture, Vector2 p_uv_scale, bool p_blend) {
 	if (p_uv_scale.is_zero_approx()) {
         return;
     }
+    DEV_ASSERT(is_in_draw_pass());
     RD *rd = RD::get_singleton();
 
     GodotRmlUiShaders::RenderShaderVariant variant = p_blend ? GodotRmlUiShaders::SHADER_VARIANT_NORMAL : GodotRmlUiShaders::SHADER_VARIANT_NORMAL_NO_BLEND;
-    
-    rd->draw_list_bind_render_pipeline(render_state.draw_list, shaders.get_render_pipeline(GodotRmlUiShaders::RENDER_SHADER_PASSTHROUGH, variant, get_framebuffer_format(), vertex_format));
-    rd->draw_list_bind_uniform_set(render_state.draw_list, make_texture_uniform_set(texture, shaders.get_render_shader(GodotRmlUiShaders::RENDER_SHADER_PASSTHROUGH), 0), 0);
-    if (p_uv_scale == Vector2()) {
-        GeometryView *view = reinterpret_cast<GeometryView*>(fullscreen_quad_geometry);
-        rd->draw_list_bind_index_array(render_state.draw_list, view->index_array);
-        rd->draw_list_bind_vertex_array(render_state.draw_list, view->vertex_array);
-    } else {
-        Rml::Mesh mesh;
-        Rml::MeshUtilities::GenerateQuad(mesh, Rml::Vector2f(-1), Rml::Vector2f(2), {});
-        if (p_uv_scale != Vector2(1.0, 1.0) || p_uv_scale != Vector2(0.0, 0.0)) {
-            for (Rml::Vertex& vertex : mesh.vertices)
-                vertex.tex_coord = (vertex.tex_coord * Rml::Vector2f(p_uv_scale.x, p_uv_scale.y));
-        }
+    // This is also used to present to Godot's framebuffer, which has a different format than our layers.
+    const RD::FramebufferFormatID fb_format = rd->framebuffer_get_format(render_state.current_framebuffer);
 
-        Rml::CompiledGeometryHandle geometry = CompileGeometry(mesh.vertices, mesh.indices);
-        GeometryView *view = reinterpret_cast<GeometryView*>(geometry);
-        rd->draw_list_bind_index_array(render_state.draw_list, view->index_array);
-        rd->draw_list_bind_vertex_array(render_state.draw_list, view->vertex_array);
-        ReleaseGeometry(geometry);
-    }
+    rd->draw_list_bind_render_pipeline(render_state.draw_list, shaders.get_render_pipeline(GodotRmlUiShaders::RENDER_SHADER_PASSTHROUGH, variant, fb_format, vertex_format));
+    rd->draw_list_bind_uniform_set(render_state.draw_list, make_texture_uniform_set(p_texture, shaders.get_render_shader(GodotRmlUiShaders::RENDER_SHADER_PASSTHROUGH), 0), 0);
+
+    GodotRmlUiShaders::PassthroughPushConstant push_constant = {
+        .uv_scale = { (float)p_uv_scale.x, (float)p_uv_scale.y },
+        .pad = { 0.0f, 0.0f }
+    };
+    rd->draw_list_set_push_constant(render_state.draw_list, &push_constant, sizeof(push_constant));
+
+    GeometryView *view = reinterpret_cast<GeometryView*>(fullscreen_quad_geometry);
+    rd->draw_list_bind_index_array(render_state.draw_list, view->index_array);
+    rd->draw_list_bind_vertex_array(render_state.draw_list, view->vertex_array);
     rd->draw_list_draw(render_state.draw_list, true);
+
+    // The passthrough pipeline doesn't use the geometry shaders' bindings, so they need rebinding afterwards.
+    currently_bound_shader.reset();
+    currently_bound_pipeline = 0;
+    push_constant_dirty = true;
 }
 
 RID RenderInterface_Godot_RD::get_final_framebuffer() const {
@@ -181,6 +167,10 @@ void RenderInterface_Godot_RD::render() {
         fullscreen_quad_geometry = CompileGeometry(mesh.vertices, mesh.indices);
     }
 
+    // The stencil buffer is shared by all layers and keeps its contents between frames.
+    begin_draw_pass(get_framebuffer(), 0u);
+    end_draw_pass();
+
     for (RenderCommand &command : render_commands) {
         std::visit([this](const auto &p_command) {
             execute_command(p_command);
@@ -193,7 +183,8 @@ void RenderInterface_Godot_RD::render() {
 
 void RenderInterface_Godot_RD::initialize() {
     context_data_buffer = RD::get_singleton()->storage_buffer_create(sizeof(ContextUniform));
-    element_transform_buffer = RD::get_singleton()->storage_buffer_create(sizeof(ElementTransform) * MAX_ELEMENT_TRANSFORMS);
+    element_transform_buffer = RD::get_singleton()->storage_buffer_create(sizeof(ElementTransform) * INITIAL_ELEMENT_TRANSFORM_CAPACITY);
+    element_transform_buffer_capacity = INITIAL_ELEMENT_TRANSFORM_CAPACITY;
     vertex_format = get_vertex_format();
 
     layers.init();
@@ -201,7 +192,7 @@ void RenderInterface_Godot_RD::initialize() {
 
 void RenderInterface_Godot_RD::begin_frame() {
     flush_resource_deletion_queue();
-    element_transform_count = 0;
+    element_transforms.clear();
     push_constant_data.transform_index = -1;
     currently_bound_shader.reset();
     render_commands.clear();
@@ -214,7 +205,6 @@ void RenderInterface_Godot_RD::begin_frame() {
     }
 
     render_state.clip_mask_state.stencil_test_value = 0;
-    render_state.clip_mask_state.stencil_write_value = 0;
 }
 
 void RenderInterface_Godot_RD::end_frame() {}
@@ -273,6 +263,7 @@ Rml::TextureHandle RenderInterface_Godot_RD::LoadTexture(Rml::Vector2i& r_textur
 
     Texture *tex = memnew(Texture);
     tex->texture_ref = texture;
+    tex->premultiply = true;
 
     RD::get_singleton()->set_resource_name(RS::get_singleton()->texture_get_rd_texture(texture->get_rid()), p_source.c_str());
 
@@ -346,9 +337,24 @@ void RenderInterface_Godot_RD::RenderToClipMask(Rml::ClipMaskOperation operation
 }
 
 void RenderInterface_Godot_RD::flush_element_transforms_buffer() {
-	if (element_transform_count > 0) {
-        RD::get_singleton()->buffer_update(element_transform_buffer, 0, element_transform_count * sizeof(ElementTransform), element_transforms);
+    if (element_transforms.is_empty()) {
+        return;
     }
+
+    RD *rd = RD::get_singleton();
+    if (element_transforms.size() > element_transform_buffer_capacity) {
+        uint32_t new_capacity = MAX(element_transform_buffer_capacity, INITIAL_ELEMENT_TRANSFORM_CAPACITY);
+        while (new_capacity < element_transforms.size()) {
+            new_capacity *= 2;
+        }
+
+        // Uniform sets are cached by RID, so the next bind picks up the new buffer.
+        rd->free_rid(element_transform_buffer);
+        element_transform_buffer = rd->storage_buffer_create(sizeof(ElementTransform) * new_capacity);
+        element_transform_buffer_capacity = new_capacity;
+    }
+
+    rd->buffer_update(element_transform_buffer, 0, element_transforms.size() * sizeof(ElementTransform), element_transforms.ptr());
 }
 
 void RenderInterface_Godot_RD::execute_command(const RenderGeometryCommand &p_command) {
@@ -402,6 +408,12 @@ void RenderInterface_Godot_RD::execute_command(const RenderGeometryCommand &p_co
         rd->draw_list_bind_uniform_set(render_state.draw_list, uniform_set, TEXTURE_SHADER_UNIFORM_SET_IDX);
     }
 
+    const uint32_t flags = (texture != nullptr && texture->premultiply) ? PUSH_CONSTANT_FLAG_PREMULTIPLY_TEXTURE : 0;
+    if (push_constant_data.flags != flags) {
+        push_constant_data.flags = flags;
+        push_constant_dirty = true;
+    }
+
     render_geometry(p_command.geometry, Vector2(p_command.translation.x, p_command.translation.y));
 }
 
@@ -411,19 +423,23 @@ void RenderInterface_Godot_RD::execute_command(const SetTransformIndexCommand &p
 }
 
 void RenderInterface_Godot_RD::execute_command(const ScissorEnableCommand &p_command) {
-    if (!p_command.enabled && is_in_draw_pass()) {
-        RD::get_singleton()->draw_list_disable_scissor(render_state.draw_list);
+	render_state.scissor_state.enabled = p_command.enabled;
+
+    if (!is_in_draw_pass()) {
+        return;
     }
 
-	render_state.scissor_state.enabled = p_command.enabled;
+    if (!p_command.enabled) {
+        RD::get_singleton()->draw_list_disable_scissor(render_state.draw_list);
+    } else if (render_state.scissor_state.region.has_value()) {
+        RD::get_singleton()->draw_list_enable_scissor(render_state.draw_list, *render_state.scissor_state.region);
+    }
 }
 
 void RenderInterface_Godot_RD::execute_command(const ScissorSetRegionCommand &p_command) {
 	render_state.scissor_state.region = p_command.region;
-    if (is_in_draw_pass()) {
-        if (!render_state.scissor_state.enabled && render_state.scissor_state.region.has_value()) {
-            RD::get_singleton()->draw_list_enable_scissor(render_state.draw_list, *render_state.scissor_state.region);
-        }
+    if (is_in_draw_pass() && render_state.scissor_state.enabled) {
+        RD::get_singleton()->draw_list_enable_scissor(render_state.draw_list, p_command.region);
     }
 }
 
@@ -465,7 +481,7 @@ void RenderInterface_Godot_RD::execute_command(const SaveLayerAsTextureCommand &
     };
     
     RID out_texture = rd->texture_create(resolve_format, texture_view);
-    execute_blit(blit_source, out_texture, scissor_region.position, scissor_region.size, Vector2i());
+    execute_blit(blit_source, out_texture, scissor_region.position, scissor_region.size, Vector2i(), true);
     rd->draw_command_end_label();
     Ref<Texture2DRD> tex;
     tex.instantiate();
@@ -475,42 +491,48 @@ void RenderInterface_Godot_RD::execute_command(const SaveLayerAsTextureCommand &
 }
 
 void RenderInterface_Godot_RD::execute_command(const RenderToClipMaskCommand &p_command) {
-    _ensure_in_draw_pass(get_framebuffer());
     RD *rd = RD::get_singleton();
 
-    GodotRmlUiShaders::RenderShaderVariant render_shader_variant;
+    // Same scheme as RmlUi's GL3 reference backend.
+    GodotRmlUiShaders::RenderShaderVariant render_shader_variant = GodotRmlUiShaders::SHADER_VARIANT_STENCIL_REPLACE;
+    uint32_t stencil_write_value = 1;
 
     switch (p_command.operation) {
 		case Rml::ClipMaskOperation::Set: {
-            render_shader_variant = GodotRmlUiShaders::SHADER_VARIANT_STENCIL_REPLACE;
-            render_state.clip_mask_state.stencil_write_value = ++render_state.clip_mask_state.stencil_test_value;
+            clear_stencil(0);
+            render_state.clip_mask_state.stencil_test_value = 1;
         } break;
 		case Rml::ClipMaskOperation::SetInverse: {
+            clear_stencil(1);
+            stencil_write_value = 0;
             render_state.clip_mask_state.stencil_test_value = 1;
-            render_state.clip_mask_state.stencil_write_value = 0;
-            render_shader_variant = GodotRmlUiShaders::SHADER_VARIANT_STENCIL_REPLACE;
         } break;
-		case Rml::ClipMaskOperation::Intersect:
+		case Rml::ClipMaskOperation::Intersect: {
             render_shader_variant = GodotRmlUiShaders::SHADER_VARIANT_STENCIL_INCREASE;
-            render_state.clip_mask_state.stencil_write_value = 1;
             render_state.clip_mask_state.stencil_test_value++;
-			break;
+        } break;
 	}
+
+    _ensure_in_draw_pass(get_framebuffer());
 
     currently_bound_pipeline = shaders.get_pipeline_id(GodotRmlUiShaders::RENDER_SHADER_COLOR, render_shader_variant, get_framebuffer_format(), vertex_format);
     currently_bound_shader = BoundShader::COLOR;
 
 	rd->draw_list_bind_render_pipeline(render_state.draw_list, shaders.get_render_pipeline(GodotRmlUiShaders::RENDER_SHADER_COLOR, render_shader_variant, get_framebuffer_format(), vertex_format));
-    push_constant_data.transform_index = -1;
     push_constant_dirty = true;
     rebind_shared_uniforms(shaders.get_render_shader(GodotRmlUiShaders::RENDER_SHADER_COLOR));
 
-    if (p_command.operation == Rml::ClipMaskOperation::SetInverse) {
-        rd->draw_list_set_stencil_reference(render_state.draw_list, 1);
-        render_geometry(fullscreen_quad_geometry, Vector2());
+    if (render_shader_variant == GodotRmlUiShaders::SHADER_VARIANT_STENCIL_REPLACE) {
+        rd->draw_list_set_stencil_reference(render_state.draw_list, stencil_write_value);
     }
-    rd->draw_list_set_stencil_reference(render_state.draw_list, render_state.clip_mask_state.stencil_write_value);
     render_geometry(p_command.geometry_handle, p_command.translation);
+}
+
+void RenderInterface_Godot_RD::clear_stencil(uint32_t p_value) {
+    // Render passes can only clear when they begin, so restart the current one.
+    const RID framebuffer = is_in_draw_pass() ? render_state.current_framebuffer : get_framebuffer();
+    end_draw_pass();
+    begin_draw_pass(framebuffer, p_value);
 }
 
 void RenderInterface_Godot_RD::execute_command(const SetClipMaskEnabledCommand &p_command) {
@@ -527,12 +549,15 @@ void RenderInterface_Godot_RD::execute_command(const CompositeLayersCommand &p_c
 
     if (use_backbuffer_as_source) {
         end_draw_pass();
-        rd->texture_copy(layers.get_layer_color_texture(layer_to_read_from), layers.backbuffer_get_color_texture(0), Vector3(), Vector3(), Vector3(current_fb_size.x, current_fb_size.y, 0.0), 0, 0, 0, 0);
+        rd->texture_copy(layers.get_layer_color_texture(layer_to_read_from), layers.backbuffer_get_color_texture(0), Vector3(), Vector3(), Vector3(current_fb_size.x, current_fb_size.y, 1.0), 0, 0, 0, 0);
     }
 
     // Apply effects
     for (const Rml::CompiledFilterHandle &_filter : p_command.filters) {
         CompiledFilter *filter = reinterpret_cast<CompiledFilter*>(_filter);
+        if (filter == nullptr) {
+            continue;
+        }
         std::visit([this](const auto &p_command) {
             execute_filter(p_command);
         }, *filter);
@@ -593,18 +618,17 @@ void RenderInterface_Godot_RD::execute_blit(RID p_from, RID p_to, const Vector2i
     RID uniform_set = UniformSetCacheRD::get_singleton()->get_cache(shaders.get_compute_shader(GodotRmlUiShaders::COMPUTE_SHADER_BLIT), 0, u_src, u_dest);
 
     struct BlitPushConstant {
-        Vector2i src;
-        Vector2i dst;
-        Vector2i copy_size;
-        uint8_t flip_vertical;
-        uint8_t padding[4];
+        int32_t src[2];
+        int32_t dst[2];
+        int32_t copy_size[2];
+        uint32_t flip_vertical;
     } push_c;
 
     push_c = {
-        .src = p_source,
-        .dst = Vector2i(),
-        .copy_size = p_size,
-        .flip_vertical = 1
+        .src = { p_source.x, p_source.y },
+        .dst = { p_dest.x, p_dest.y },
+        .copy_size = { p_size.x, p_size.y },
+        .flip_vertical = p_flip_y ? 1u : 0u
     };
 
 
@@ -641,8 +665,7 @@ void RenderInterface_Godot_RD::execute_blit_texture(RID p_from, RID p_to, const 
         int32_t src_size[2];
         int32_t dst[2];
         int32_t dst_size[2];
-        uint8_t flip_vertical;
-        uint8_t padding[15];
+        uint32_t flip_vertical;
     } push_c;
     #pragma pack(pop)
 
@@ -651,7 +674,7 @@ void RenderInterface_Godot_RD::execute_blit_texture(RID p_from, RID p_to, const 
         .src_size = { p_source.size[0], p_source.size[1] },
         .dst = { p_dest.position[0], p_dest.position[1] },
         .dst_size = { p_dest.size[0], p_dest.size[1] },
-        .flip_vertical = p_flip_y ? (uint8_t)1 : (uint8_t)0
+        .flip_vertical = p_flip_y ? 1u : 0u
     };
 
 
@@ -685,11 +708,15 @@ RID RenderInterface_Godot_RD::make_texture_uniform_set(RID p_texture, RID p_shad
     return cache->get_cache(p_shader, p_set_idx, texture_uniform);
 }
 
-void RenderInterface_Godot_RD::begin_draw_pass(RID p_frame_buffer, bool p_clear) {
+void RenderInterface_Godot_RD::begin_draw_pass(RID p_frame_buffer, std::optional<uint32_t> p_clear_stencil) {
     render_state.current_framebuffer = p_frame_buffer;
     DEV_ASSERT(render_state.draw_list == 0);
     RD *rd = RD::get_singleton();
-    render_state.draw_list = rd->draw_list_begin(p_frame_buffer, p_clear ? RenderingDevice::DRAW_CLEAR_COLOR_0 | RenderingDevice::DRAW_CLEAR_DEPTH : RenderingDevice::DRAW_DEFAULT_ALL);
+    if (p_clear_stencil.has_value()) {
+        render_state.draw_list = rd->draw_list_begin(p_frame_buffer, RenderingDevice::DRAW_CLEAR_STENCIL, VectorView<Color>(), 1.0f, *p_clear_stencil);
+    } else {
+        render_state.draw_list = rd->draw_list_begin(p_frame_buffer, RenderingDevice::DRAW_DEFAULT_ALL);
+    }
     if (render_state.scissor_state.enabled && render_state.scissor_state.region.has_value()) {
         rd->draw_list_enable_scissor(render_state.draw_list, Rect2(*render_state.scissor_state.region));
     }
@@ -742,26 +769,30 @@ void RenderInterface_Godot_RD::CompositeLayers(Rml::LayerHandle p_source, Rml::L
 }
 
 Rml::CompiledFilterHandle RenderInterface_Godot_RD::CompileFilter(const Rml::String& p_name, const Rml::Dictionary& parameters) {
-	CompiledFilter *compiled_filter = memnew(CompiledFilter);
     if (p_name == "blur") {
-        BlurFilter filter = {
+        CompiledFilter *compiled_filter = memnew(CompiledFilter(BlurFilter {
             .sigma = Rml::Get(parameters, "sigma", 1.0f)
-        };
-        *compiled_filter = filter;
+        }));
+        return reinterpret_cast<Rml::CompiledFilterHandle>(compiled_filter);
     }
 
-    return reinterpret_cast<Rml::CompiledFilterHandle>(compiled_filter);
+    // RmlUi skips filters that fail to compile, so unsupported ones render unfiltered.
+    return 0;
 }
 
 void RenderInterface_Godot_RD::ReleaseFilter(Rml::CompiledFilterHandle p_filter) {
-	memdelete(reinterpret_cast<CompiledFilter*>(p_filter));
+    CompiledFilter *filter = reinterpret_cast<CompiledFilter*>(p_filter);
+    if (filter != nullptr) {
+        memdelete(filter);
+    }
 }
 
 void RenderInterface_Godot_RD::present() {
 	RD *rd = RD::get_singleton();
     rd->draw_command_begin_label("Present", Color(0.0, 1.0, 0.0));
     _ensure_in_draw_pass(get_final_framebuffer());
-    render_fullscreen_texture_quad(layers.get_layer_color_texture(0));
+    // Blend so the game stays visible behind transparent parts of the UI.
+    render_fullscreen_texture_quad(layers.get_layer_color_texture(0), Vector2(1.0, 1.0), true);
     rd->draw_command_end_label();
     end_draw_pass();
     render_state.draw_list = 0;
@@ -873,7 +904,7 @@ void RenderInterface_Godot_RD::render_blur(float p_sigma, const int p_backbuffer
         
         rd->draw_list_bind_render_pipeline(render_state.draw_list, shaders.get_render_pipeline(GodotRmlUiShaders::RENDER_SHADER_BLUR, GodotRmlUiShaders::SHADER_VARIANT_NORMAL_NO_BLEND, get_framebuffer_format(), vertex_format));
         rd->draw_list_bind_uniform_set(render_state.draw_list, make_texture_uniform_set(p_vertical ? temp_color : source_destination_color, shaders.get_render_shader(GodotRmlUiShaders::RENDER_SHADER_BLUR), 0), 0);
-        blur_push_constant.texel_offset = (p_vertical ? Vector2(0.0f, 1.0f) : Vector2(1.0f, 0.0f)) * (1.0f / float(current_fb_size.y));
+        blur_push_constant.texel_offset = p_vertical ? Vector2(0.0f, 1.0f / float(current_fb_size.y)) : Vector2(1.0f / float(current_fb_size.x), 0.0f);
         
         rd->draw_list_enable_scissor(render_state.draw_list, scissor);
         rd->draw_list_set_push_constant(render_state.draw_list, &blur_push_constant, sizeof(GodotRmlUiShaders::BlurPushConstant));

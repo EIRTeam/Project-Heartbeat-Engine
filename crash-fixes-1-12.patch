@@ -1,0 +1,1226 @@
+diff --git a/modules/ffmpeg/ffmpeg_stream_info.cpp b/modules/ffmpeg/ffmpeg_stream_info.cpp
+index a4cca9d3c6..60da4b252d 100644
+--- a/modules/ffmpeg/ffmpeg_stream_info.cpp
++++ b/modules/ffmpeg/ffmpeg_stream_info.cpp
+@@ -122,14 +122,24 @@ int FFmpegStreamInfo::load(String p_path) {
+ 		return err;
+ 	}
+ 
+-	avio_seek(io_context, 0, SEEK_SET);
+-	if (!io_context) {
++	video_streams.clear();
++	audio_streams.clear();
++
++	if (io_context) {
++		avio_seek(io_context, 0, SEEK_SET);
++	} else {
+ 		const int context_buffer_size = 4096;
+ 		unsigned char *context_buffer = (unsigned char *)av_malloc(context_buffer_size);
++		ERR_FAIL_NULL_V_MSG(context_buffer, ERR_OUT_OF_MEMORY, "Failed to allocate FFmpeg I/O buffer.");
+ 		io_context = avio_alloc_context(context_buffer, context_buffer_size, 0, this, &FFmpegStreamInfo::_read_packet_callback, nullptr, &FFmpegStreamInfo::_stream_seek_callback);
++		if (!io_context) {
++			av_free(context_buffer);
++			ERR_FAIL_V_MSG(ERR_OUT_OF_MEMORY, "Failed to allocate FFmpeg I/O context.");
++		}
+ 	}
+ 
+ 	format_context = avformat_alloc_context();
++	ERR_FAIL_NULL_V_MSG(format_context, ERR_OUT_OF_MEMORY, "Failed to allocate FFmpeg format context.");
+ 	format_context->pb = io_context;
+ 	format_context->flags |= AVFMT_FLAG_GENPTS;
+ 
+@@ -219,4 +229,4 @@ String FFmpegStreamInfo::audio_codec_to_string(AudioCodec p_codec) {
+ }
+ 
+ #endif // ENABLE_STREAM_INFO
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/modules/ffmpeg/video_decoder.cpp b/modules/ffmpeg/video_decoder.cpp
+index 288e9dfdc6..1f3cf46a06 100644
+--- a/modules/ffmpeg/video_decoder.cpp
++++ b/modules/ffmpeg/video_decoder.cpp
+@@ -125,14 +125,21 @@ int64_t VideoDecoder::_stream_seek_callback(void *p_opaque, int64_t p_offset, in
+ }
+ 
+ void VideoDecoder::prepare_decoding() {
+-	avio_seek(io_context, 0, SEEK_SET);
+-	if (!io_context) {
++	if (io_context) {
++		avio_seek(io_context, 0, SEEK_SET);
++	} else {
+ 		const int context_buffer_size = 4096;
+ 		unsigned char *context_buffer = (unsigned char *)av_malloc(context_buffer_size);
++		ERR_FAIL_NULL_MSG(context_buffer, "Failed to allocate FFmpeg I/O buffer.");
+ 		io_context = avio_alloc_context(context_buffer, context_buffer_size, 0, this, &VideoDecoder::_read_packet_callback, nullptr, &VideoDecoder::_stream_seek_callback);
++		if (!io_context) {
++			av_free(context_buffer);
++			ERR_FAIL_MSG("Failed to allocate FFmpeg I/O context.");
++		}
+ 	}
+ 
+ 	format_context = avformat_alloc_context();
++	ERR_FAIL_NULL_MSG(format_context, "Failed to allocate FFmpeg format context.");
+ 	format_context->pb = io_context;
+ 	format_context->flags |= AVFMT_FLAG_GENPTS;
+ 	format_context->video_codec = forced_video_codec;
+@@ -198,6 +205,7 @@ Error VideoDecoder::recreate_codec_context() {
+ 	if (!decoder) {
+ 		decoder = avcodec_find_decoder(video_stream->codecpar->codec_id);
+ 	}
++	ERR_FAIL_NULL_V_MSG(decoder, ERR_CANT_CREATE, vformat("No decoder is available for codec %s.", avcodec_get_name(codec_params.codec_id)));
+ 	if (video_codec_context != nullptr) {
+ 		avcodec_free_context(&video_codec_context);
+ 	}
+@@ -350,6 +358,7 @@ void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_fra
+ 
+ int VideoDecoder::_send_packet(AVCodecContext *p_codec_context, AVFrame *p_receive_frame, AVPacket *p_packet) {
+ 	ZoneScopedN("Video/audio decoder send packet");
++	ERR_FAIL_NULL_V(p_codec_context, AVERROR(EINVAL));
+ 	// send the packet for decoding.
+ 	int send_packet_result;
+ 	{
+@@ -364,7 +373,7 @@ int VideoDecoder::_send_packet(AVCodecContext *p_codec_context, AVFrame *p_recei
+ 		} else {
+ 			_read_decoded_audio_frames(p_receive_frame);
+ 		}
+-	} else if (format_context->streams[p_packet->stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
++	} else if (p_codec_context == video_codec_context) {
+ 		print_line(vformat("Failed to send avcodec packet: %s", ffmpeg_get_error_message(send_packet_result)));
+ 	}
+ 
+diff --git a/modules/hbnative/diva/cpk_archive.cpp b/modules/hbnative/diva/cpk_archive.cpp
+index c91773bf61..49bcbc81d2 100644
+--- a/modules/hbnative/diva/cpk_archive.cpp
++++ b/modules/hbnative/diva/cpk_archive.cpp
+@@ -15,6 +15,7 @@ const uint8_t CPK_AES_KEY[32] = {
+ const uint8_t CPK_AES_IV[16] = {
+ 	0xC2, 0x55, 0xFD, 0x73, 0xD8, 0x30, 0xFA, 0xEF, 0xD5, 0x32, 0x08, 0x54, 0xA2, 0x26, 0x44, 0x14
+ };
++constexpr uint64_t MAX_CPK_ENTRY_SIZE = 1ULL << 30;
+ } //namespace
+ 
+ void DIVACPKArchive::_bind_methods() {
+@@ -146,6 +147,13 @@ PackedByteArray DIVACPKArchive::load_file(const StringName &p_path) {
+ 
+ 	const CPKEntry &entry = *found_file->entry;
+ 	const MountedCPK &cpk = *found_file->cpk;
++	const uint64_t file_length = cpk.file->get_length();
++	ERR_FAIL_COND_V_MSG(entry.position > file_length || entry.length > file_length - entry.position, PackedByteArray(), "CPK entry extends outside the archive.");
++	ERR_FAIL_COND_V_MSG(entry.length > MAX_CPK_ENTRY_SIZE || entry.length > INT64_MAX, PackedByteArray(), "CPK entry exceeds the safety size limit.");
++	if (entry.length == 0) {
++		return PackedByteArray();
++	}
++	ERR_FAIL_COND_V_MSG(entry.length % 16 != 0, PackedByteArray(), "Encrypted CPK entry is not AES block-aligned.");
+ 
+ 	cpk.file->seek(entry.position);
+ 	PackedByteArray encrypted = cpk.file->get_buffer((int64_t)entry.length);
+@@ -165,9 +173,11 @@ PackedByteArray DIVACPKArchive::load_file(const StringName &p_path) {
+ 
+ 	// Strip PKCS7-style padding: the last decrypted byte is the padding length.
+ 	uint8_t padding = decrypted[decrypted.size() - 1];
+-	if (padding > 0 && padding <= decrypted.size()) {
+-		decrypted.resize(decrypted.size() - padding);
++	ERR_FAIL_COND_V_MSG(padding == 0 || padding > 16 || padding > decrypted.size(), PackedByteArray(), "Invalid CPK entry padding.");
++	for (int i = 0; i < padding; i++) {
++		ERR_FAIL_COND_V_MSG(decrypted[decrypted.size() - 1 - i] != padding, PackedByteArray(), "Invalid CPK entry padding bytes.");
+ 	}
++	decrypted.resize(decrypted.size() - padding);
+ 
+ 	return decrypted;
+ }
+diff --git a/modules/hbnative/diva/farc_archive.cpp b/modules/hbnative/diva/farc_archive.cpp
+index 8914555594..e1fedb4516 100644
+--- a/modules/hbnative/diva/farc_archive.cpp
++++ b/modules/hbnative/diva/farc_archive.cpp
+@@ -12,6 +12,8 @@ const uint8_t FARC_AES_KEY[16] = {
+ 	0x13, 0x72, 0xD5, 0x7B, 0x6E, 0x9E, 0x31, 0xEB, 0xA2, 0x39, 0xB8, 0x3C, 0x15, 0x57, 0xC6, 0xBB
+ };
+ 
++constexpr uint32_t MAX_FARC_ENTRY_SIZE = 1U << 30;
++
+ uint32_t align_up(uint32_t p_value, uint32_t p_alignment) {
+ 	if (p_alignment <= 1) {
+ 		return p_value;
+@@ -45,16 +47,17 @@ String DIVAFARCArchive::read_string() {
+ }
+ 
+ // Decrypts the archive body in place (everything after the 16-byte IV that starts
+-// at offset 0x10) and returns the real alignment value, which is only readable
+-// once the body has been decrypted.
+-uint32_t DIVAFARCArchive::decrypt_body() {
++// at offset 0x10) and advances past the real alignment value.
++Error DIVAFARCArchive::decrypt_body() {
+ 	Vector<uint8_t> raw = spb->get_data_array();
++	ERR_FAIL_COND_V_MSG(raw.size() < 0x24, ERR_FILE_CORRUPT, "Encrypted FARC header is truncated.");
+ 
+ 	uint8_t iv[16];
+ 	memcpy(iv, raw.ptr() + 0x10, 16);
+ 
+ 	int encrypted_start = 0x20;
+ 	int encrypted_length = raw.size() - encrypted_start;
++	ERR_FAIL_COND_V_MSG(encrypted_length <= 0 || encrypted_length % 16 != 0, ERR_FILE_CORRUPT, "Encrypted FARC body is not AES block-aligned.");
+ 
+ 	// Decrypt in place: AES-CBC tolerates src == dst, so this breaks the Vector's CoW
+ 	// once (via ptrw()) rather than allocating a separate `decrypted` buffer and
+@@ -62,15 +65,18 @@ uint32_t DIVAFARCArchive::decrypt_body() {
+ 	uint8_t *raw_w = raw.ptrw();
+ 	CryptoCore::AESContext aes;
+ 	aes.set_decode_key(FARC_AES_KEY, 128);
+-	aes.decrypt_cbc(encrypted_length, iv, raw_w + encrypted_start, raw_w + encrypted_start);
++	Error err = aes.decrypt_cbc(encrypted_length, iv, raw_w + encrypted_start, raw_w + encrypted_start);
++	ERR_FAIL_COND_V_MSG(err != OK, err, "Failed to decrypt FARC body.");
+ 
+ 	spb->set_data_array(raw);
+ 
+ 	spb->seek(encrypted_start);
+-	return spb->get_u32();
++	spb->get_u32(); // Real alignment value, unused.
++	return OK;
+ }
+ 
+ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
++	ERR_FAIL_COND_V_MSG(p_data.size() < 12, ERR_FILE_CORRUPT, "FARC header is truncated.");
+ 	spb.instantiate();
+ 	spb->set_data_array(p_data);
+ 	spb->set_big_endian(true);
+@@ -79,10 +85,12 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 	ERR_FAIL_COND_V_MSG(signature != "FARC" && signature != "FArC" && signature != "FArc", ERR_FILE_UNRECOGNIZED, "Invalid FARC file (wrong signature, expected FARC/FArC/FArc).");
+ 
+ 	uint32_t header_size = spb->get_u32() + 0x08;
++	ERR_FAIL_COND_V_MSG(header_size < 12 || header_size > (uint32_t)spb->get_size(), ERR_FILE_CORRUPT, "Invalid FARC header size.");
+ 
+ 	entries.clear();
+ 
+ 	if (signature == "FARC") {
++		ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 12, ERR_FILE_CORRUPT, "FARC flags header is truncated.");
+ 		uint32_t flags = spb->get_32();
+ 		bool is_compressed = (flags & 2) != 0;
+ 		bool is_encrypted = (flags & 4) != 0;
+@@ -91,19 +99,24 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 
+ 		BinaryFormat format = (is_encrypted && (alignment & (alignment - 1)) != 0) ? FORMAT_FT : FORMAT_DT;
+ 		if (format == FORMAT_FT) {
+-			decrypt_body();
++			Error decrypt_error = decrypt_body();
++			ERR_FAIL_COND_V(decrypt_error != OK, decrypt_error);
+ 		}
+ 
++		ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 8, ERR_FILE_CORRUPT, "FARC entry header is truncated.");
+ 		format = (spb->get_32() == 1) ? FORMAT_FT : FORMAT_DT;
+ 		uint32_t entry_count = spb->get_32();
+ 
+ 		if (format == FORMAT_FT) {
++			ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 4, ERR_FILE_CORRUPT, "FARC FT header is truncated.");
+ 			spb->get_32(); // Padding, unused.
+ 		}
+ 
+-		while ((uint32_t)spb->get_position() < header_size) {
++		while ((uint32_t)spb->get_position() < header_size && entry_count > 0) {
+ 			Entry entry;
+ 			entry.name = read_string();
++			const int metadata_size = format == FORMAT_FT ? 16 : 12;
++			ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < metadata_size || spb->get_position() + metadata_size > header_size, ERR_FILE_CORRUPT, "FARC entry metadata is truncated.");
+ 			entry.position = spb->get_u32();
+ 			uint32_t compressed_size = spb->get_u32();
+ 			uint32_t uncompressed_size = spb->get_u32();
+@@ -114,6 +127,9 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 				is_encrypted = (flags & 4) != 0;
+ 			}
+ 
++			ERR_FAIL_COND_V_MSG(entry.position > (uint32_t)spb->get_size(), ERR_FILE_CORRUPT, "FARC entry offset is outside the archive.");
++			ERR_FAIL_COND_V_MSG(uncompressed_size > MAX_FARC_ENTRY_SIZE, ERR_OUT_OF_MEMORY, "FARC entry exceeds the safety size limit.");
++			const uint32_t bytes_remaining = (uint32_t)spb->get_size() - entry.position;
+ 			uint32_t fixed_size;
+ 			if (is_encrypted) {
+ 				fixed_size = align_up(is_compressed ? compressed_size : uncompressed_size, 16);
+@@ -122,10 +138,10 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 			} else {
+ 				fixed_size = uncompressed_size;
+ 			}
+-			fixed_size = MIN(fixed_size, (uint32_t)spb->get_size() - entry.position);
++			fixed_size = MIN(fixed_size, bytes_remaining);
+ 
+ 			entry.unpacked_length = uncompressed_size;
+-			entry.compressed_length = MIN(compressed_size, (uint32_t)spb->get_size() - entry.position);
++			entry.compressed_length = MIN(compressed_size, bytes_remaining);
+ 			entry.length = fixed_size;
+ 			entry.is_compressed = is_compressed && compressed_size != uncompressed_size;
+ 			entry.is_encrypted = is_encrypted;
+@@ -138,14 +154,18 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 			}
+ 		}
+ 	} else if (signature == "FArC") {
++		ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 4, ERR_FILE_CORRUPT, "FArC header is truncated.");
+ 		spb->get_32(); // Alignment, unused.
+ 
+ 		while ((uint32_t)spb->get_position() < header_size) {
+ 			Entry entry;
+ 			entry.name = read_string();
++			ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 12 || spb->get_position() + 12 > header_size, ERR_FILE_CORRUPT, "FArC entry metadata is truncated.");
+ 			entry.position = spb->get_u32();
+ 			uint32_t compressed_size = spb->get_u32();
+ 			uint32_t uncompressed_size = spb->get_u32();
++			ERR_FAIL_COND_V_MSG(entry.position > (uint32_t)spb->get_size(), ERR_FILE_CORRUPT, "FArC entry offset is outside the archive.");
++			ERR_FAIL_COND_V_MSG(uncompressed_size > MAX_FARC_ENTRY_SIZE, ERR_OUT_OF_MEMORY, "FArC entry exceeds the safety size limit.");
+ 			uint32_t fixed_size = MIN(compressed_size, (uint32_t)spb->get_size() - entry.position);
+ 
+ 			entry.unpacked_length = uncompressed_size;
+@@ -156,13 +176,17 @@ Error DIVAFARCArchive::open(const PackedByteArray &p_data) {
+ 			entries[entry.name] = entry;
+ 		}
+ 	} else { // "FArc"
++		ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 4, ERR_FILE_CORRUPT, "FArc header is truncated.");
+ 		spb->get_32(); // Alignment, unused.
+ 
+ 		while ((uint32_t)spb->get_position() < header_size) {
+ 			Entry entry;
+ 			entry.name = read_string();
++			ERR_FAIL_COND_V_MSG(spb->get_available_bytes() < 8 || spb->get_position() + 8 > header_size, ERR_FILE_CORRUPT, "FArc entry metadata is truncated.");
+ 			entry.position = spb->get_u32();
+ 			uint32_t size = spb->get_u32();
++			ERR_FAIL_COND_V_MSG(entry.position > (uint32_t)spb->get_size(), ERR_FILE_CORRUPT, "FArc entry offset is outside the archive.");
++			ERR_FAIL_COND_V_MSG(size > MAX_FARC_ENTRY_SIZE, ERR_OUT_OF_MEMORY, "FArc entry exceeds the safety size limit.");
+ 			uint32_t fixed_size = MIN(size, (uint32_t)spb->get_size() - entry.position);
+ 
+ 			entry.unpacked_length = fixed_size;
+@@ -198,8 +222,10 @@ PackedByteArray DIVAFARCArchive::load_file(const String &p_path) {
+ 
+ 	uint32_t read_position = entry.position;
+ 	if (entry.is_ft && entry.is_encrypted) {
++		ERR_FAIL_COND_V_MSG(read_position > UINT32_MAX - 16, PackedByteArray(), "Invalid encrypted FARC entry offset.");
+ 		read_position += 16;
+ 	}
++	ERR_FAIL_COND_V_MSG(read_position > (uint32_t)spb->get_size() || entry.length > (uint32_t)spb->get_size() - read_position, PackedByteArray(), "FARC entry extends outside the archive.");
+ 
+ 	spb->seek(read_position);
+ 	PackedByteArray data;
+diff --git a/modules/hbnative/diva/farc_archive.h b/modules/hbnative/diva/farc_archive.h
+index c3e2d4c31a..b535b51075 100644
+--- a/modules/hbnative/diva/farc_archive.h
++++ b/modules/hbnative/diva/farc_archive.h
+@@ -34,7 +34,7 @@ class DIVAFARCArchive : public RefCounted {
+ 	HashMap<String, Entry> entries;
+ 
+ 	String read_string();
+-	uint32_t decrypt_body();
++	Error decrypt_body();
+ 
+ protected:
+ 	static void _bind_methods();
+diff --git a/modules/hbnative/diva/osage_play_data.cpp b/modules/hbnative/diva/osage_play_data.cpp
+index 4defe47460..b3dce16d78 100644
+--- a/modules/hbnative/diva/osage_play_data.cpp
++++ b/modules/hbnative/diva/osage_play_data.cpp
+@@ -23,24 +23,32 @@ namespace {
+ 
+ // opd_data_decode_shift (rob.cpp:7647).
+ inline float opd_data_decode_shift(int16_t p_value, uint8_t p_shift) {
+-	return (float)p_value / (float)(1 << p_shift);
++	return (float)p_value / (float)(uint32_t(1) << p_shift);
+ }
+ 
+ // opd_data_decode (rob.cpp:7651) — ported verbatim, including the "for's own i++ plus a lerp
+ // run's extra i++ advances i by 2" quirk (§3.4's #1 pitfall). p_src has p_count entries; p_dst
+ // must have room for exactly frame_count floats (the caller sizes it from the header).
+-void opd_data_decode(const int16_t *p_src, uint32_t p_count, uint8_t p_shift, float *p_dst) {
++bool opd_data_decode(const int16_t *p_src, uint32_t p_count, uint8_t p_shift, float *p_dst, uint32_t p_frame_count) {
++	if (p_src == nullptr || p_dst == nullptr || p_shift >= 32) {
++		return false;
++	}
+ 	uint32_t index = 0;
+ 	for (uint32_t i = 0; i < p_count; i++, index++) {
+ 		if (p_src[i] & 0x01) {
+ 			// The format guarantees a lerp run never starts at index==0 (frame 0 is always a
+ 			// literal key) — see this function's doc comment in osage_play_data.h.
+-			DEV_ASSERT(index > 0);
++			if (index == 0 || i + 1 >= p_count) {
++				return false;
++			}
+ 			float first_val = p_dst[index - 1];
+ 			float last_val = opd_data_decode_shift(p_src[i + 1], p_shift);
+ 			float diff_val = last_val - first_val;
+ 
+ 			int32_t lerp_count = (int32_t)((p_src[i] >> 1) - (int32_t)(index - 1));
++			if (lerp_count <= 0 || (uint64_t)index + (uint32_t)lerp_count > p_frame_count) {
++				return false;
++			}
+ 			float scale = 1.0f / (float)lerp_count;
+ 			for (int32_t j = 1; j < lerp_count; j++, index++) {
+ 				p_dst[index] = (float)j * diff_val * scale + first_val;
+@@ -48,9 +56,13 @@ void opd_data_decode(const int16_t *p_src, uint32_t p_count, uint8_t p_shift, fl
+ 			p_dst[index] = last_val;
+ 			i++;
+ 		} else {
++			if (index >= p_frame_count) {
++				return false;
++			}
+ 			p_dst[index] = opd_data_decode_shift(p_src[i], p_shift);
+ 		}
+ 	}
++	return index == p_frame_count;
+ }
+ 
+ } //namespace
+@@ -81,8 +93,15 @@ bool DIVAOsagePlayData::decode(const PackedByteArray &p_bytes) {
+ 		nodes_count = 0;
+ 		return false;
+ 	}
++	constexpr size_t MAX_OPD_SAMPLES = 1U << 28;
++	const size_t sample_count = (size_t)3 * frame_count * nodes_count;
++	if (sample_count > MAX_OPD_SAMPLES) {
++		frame_count = 0;
++		nodes_count = 0;
++		return false;
++	}
+ 
+-	data.resize((size_t)3 * frame_count * nodes_count);
++	data.resize(sample_count);
+ 	float *buf = data.ptr();
+ 
+ 	// opd_decode (rob.cpp:7671/7679) — nodes_count nodes, 3 channels (x,y,z) each, node-major.
+@@ -95,7 +114,13 @@ bool DIVAOsagePlayData::decode(const PackedByteArray &p_bytes) {
+ 				return false;
+ 			}
+ 			uint16_t count = spb->get_u16();
+-			int16_t shift = (int16_t)spb->get_u16();
++			uint16_t shift = spb->get_u16();
++			if (shift >= 32) {
++				frame_count = 0;
++				nodes_count = 0;
++				data.clear();
++				return false;
++			}
+ 			if (spb->get_available_bytes() < (int64_t)count * 2) {
+ 				frame_count = 0;
+ 				nodes_count = 0;
+@@ -106,7 +131,12 @@ bool DIVAOsagePlayData::decode(const PackedByteArray &p_bytes) {
+ 			LocalVector<int16_t> channel_data;
+ 			channel_data.resize(count);
+ 			spb->get_data((uint8_t *)channel_data.ptr(), (size_t)count * sizeof(int16_t));
+-			opd_data_decode(channel_data.ptr(), count, (uint8_t)shift, buf);
++			if (!opd_data_decode(channel_data.ptr(), count, (uint8_t)shift, buf, frame_count)) {
++				frame_count = 0;
++				nodes_count = 0;
++				data.clear();
++				return false;
++			}
+ 			buf += frame_count;
+ 		}
+ 	}
+diff --git a/modules/input_glyphs/input_glyphs_singleton.cpp b/modules/input_glyphs/input_glyphs_singleton.cpp
+index 5a6d506342..f1eb45b183 100644
+--- a/modules/input_glyphs/input_glyphs_singleton.cpp
++++ b/modules/input_glyphs/input_glyphs_singleton.cpp
+@@ -41,7 +41,7 @@
+ InputGlyphsSingleton *InputGlyphsSingleton::singleton = nullptr;
+ 
+ void InputGlyphsSingleton::_glyph_loaded_callback(GlyphLoadTask *p_task) {
+-	InputGlyphsSingleton *igs = InputGlyphsSingleton::get_singleton();
++	InputGlyphsSingleton *igs = p_task->owner;
+ 	WorkerThreadPool::get_singleton()->wait_for_task_completion(p_task->task_id);
+ 	p_task->task_mutex.lock();
+ 	igs->mutex.lock();
+@@ -157,28 +157,36 @@ InputGlyphsConstants::InputType InputGlyphsSingleton::_get_input_type() const {
+ 
+ void InputGlyphsSingleton::_load_glyph_thread(void *p_userdata) {
+ 	GlyphLoadTask *task = (GlyphLoadTask *)p_userdata;
++	InputGlyphsSingleton *owner = task->owner;
+ 
+ 	task->task_mutex.lock();
+ 	if (!task->aborted) {
+-		Ref<InputGlyphsSource> glyph_src = InputGlyphsSingleton::get_singleton()->glyph_source;
++		Ref<InputGlyphsSource> glyph_src = owner->glyph_source;
+ 		Ref<Image> texture = glyph_src->get_input_glyph(task->glyph_info.type, task->glyph_info.origin, task->glyph_info.style, task->glyph_info.size);
+ 		task->texture = texture;
+ 	}
+ 	task->task_mutex.unlock();
+ 
+-	callable_mp(InputGlyphsSingleton::get_singleton(), &InputGlyphsSingleton::_on_task_finished).call_deferred();
++	callable_mp(owner, &InputGlyphsSingleton::_on_task_finished).call_deferred();
+ }
+ 
+ void InputGlyphsSingleton::_on_task_finished() {
+-	auto it = current_tasks.begin();
+-	while (it != current_tasks.end()) {
+-		if (WorkerThreadPool::get_singleton()->is_task_completed(it->value->task_id)) {
+-			InputGlyphs::GlyphUID gid = it->key;
+-			_glyph_loaded_callback(it->value);
+-			--it;
+-			current_tasks.erase(gid);
++	Vector<InputGlyphs::GlyphUID> completed_ids;
++	Vector<GlyphLoadTask *> completed_tasks;
++	mutex.lock();
++	for (const KeyValue<InputGlyphs::GlyphUID, GlyphLoadTask *> &kv : current_tasks) {
++		if (WorkerThreadPool::get_singleton()->is_task_completed(kv.value->task_id)) {
++			completed_ids.push_back(kv.key);
++			completed_tasks.push_back(kv.value);
+ 		}
+-		++it;
++	}
++	for (const InputGlyphs::GlyphUID &uid : completed_ids) {
++		current_tasks.erase(uid);
++	}
++	mutex.unlock();
++
++	for (GlyphLoadTask *task : completed_tasks) {
++		_glyph_loaded_callback(task);
+ 	}
+ }
+ 
+@@ -190,7 +198,6 @@ void InputGlyphsSingleton::_on_input_glyphs_changed() {
+ 		kv.value->aborted = true;
+ 		kv.value->task_mutex.unlock();
+ 	}
+-	current_tasks.clear();
+ 	// Clean loaded glyphs
+ 	loaded_glyphs.clear();
+ 	emit_signal("input_glyphs_changed");
+@@ -252,7 +259,10 @@ Ref<Texture2D> InputGlyphsSingleton::get_glyph_texture(const InputGlyphsConstant
+ }
+ 
+ void InputGlyphsSingleton::request_glyph_texture_load(const InputGlyphsConstants::InputType p_input_type, const InputGlyphsConstants::InputOrigin p_input_origin, const BitField<InputGlyphStyle> p_style, const InputGlyphSize p_size) {
++	ERR_FAIL_INDEX((int)p_input_type, (int)InputGlyphsConstants::INPUT_TYPE_MAX);
++	ERR_FAIL_COND(p_input_origin != InputGlyphsConstants::INPUT_ORIGIN_INVALID && (p_input_origin < 0 || p_input_origin >= InputGlyphsConstants::INPUT_ORIGIN_COUNT));
+ 	InputGlyphSize size = p_size == InputGlyphSize::GLYPH_SIZE_MAX ? default_glyph_size : p_size;
++	ERR_FAIL_COND(size < GLYPH_SIZE_SMALL || size >= GLYPH_SIZE_MAX);
+ 	GlyphInfo info;
+ 	info.type = p_input_type;
+ 	info.origin = p_input_origin;
+@@ -265,6 +275,7 @@ void InputGlyphsSingleton::request_glyph_texture_load(const InputGlyphsConstants
+ 	}
+ 
+ 	GlyphLoadTask *load_task = memnew(GlyphLoadTask);
++	load_task->owner = this;
+ 	load_task->glyph_info.origin = p_input_origin;
+ 	load_task->glyph_info.size = size;
+ 	load_task->glyph_info.style = p_style;
+@@ -443,3 +454,22 @@ InputGlyphsSingleton::InputGlyphsSingleton() {
+ 	InputGlyphsSourceBuiltin::make_current();
+ 	singleton = this;
+ }
++
++InputGlyphsSingleton::~InputGlyphsSingleton() {
++	Vector<GlyphLoadTask *> tasks;
++	mutex.lock();
++	for (const KeyValue<InputGlyphs::GlyphUID, GlyphLoadTask *> &kv : current_tasks) {
++		kv.value->task_mutex.lock();
++		kv.value->aborted = true;
++		kv.value->task_mutex.unlock();
++		tasks.push_back(kv.value);
++	}
++	current_tasks.clear();
++	mutex.unlock();
++
++	for (GlyphLoadTask *task : tasks) {
++		WorkerThreadPool::get_singleton()->wait_for_task_completion(task->task_id);
++		memdelete(task);
++	}
++	singleton = nullptr;
++}
+diff --git a/modules/input_glyphs/input_glyphs_singleton.h b/modules/input_glyphs/input_glyphs_singleton.h
+index 2a5873ad1b..42d9edd8ba 100644
+--- a/modules/input_glyphs/input_glyphs_singleton.h
++++ b/modules/input_glyphs/input_glyphs_singleton.h
+@@ -72,6 +72,7 @@ class InputGlyphsSingleton : public Object {
+ 	struct GlyphLoadTask {
+ 		bool aborted = false;
+ 		Mutex task_mutex;
++		InputGlyphsSingleton *owner = nullptr;
+ 		GlyphInfo glyph_info;
+ 		WorkerThreadPool::TaskID task_id;
+ 		Ref<Image> texture;
+@@ -119,6 +120,7 @@ public:
+ 	String get_event_display_string(const Ref<InputEvent> p_event) const;
+ 
+ 	InputGlyphsSingleton();
++	~InputGlyphsSingleton();
+ };
+ 
+ #endif // INPUT_GLYPHS_SINGLETON_H
+diff --git a/modules/input_glyphs/input_glyphs_source.cpp b/modules/input_glyphs/input_glyphs_source.cpp
+index fe4d4fd8c3..2c090ac6d7 100644
+--- a/modules/input_glyphs/input_glyphs_source.cpp
++++ b/modules/input_glyphs/input_glyphs_source.cpp
+@@ -47,6 +47,10 @@ Ref<InputGlyphsSource> InputGlyphsSource::create() {
+ }
+ 
+ Ref<Image> InputGlyphsSourceBuiltin::get_input_glyph(const InputGlyphsConstants::InputType &p_input_type, const InputGlyphsConstants::InputOrigin &p_input_origin, const BitField<InputGlyphStyle> &p_glyphs_style, const InputGlyphSize &p_size) {
++	ERR_FAIL_INDEX_V((int)p_input_type, (int)InputGlyphsConstants::INPUT_TYPE_MAX, Ref<Image>());
++	ERR_FAIL_COND_V(p_input_origin != InputGlyphsConstants::INPUT_ORIGIN_INVALID && (p_input_origin < 0 || p_input_origin >= InputGlyphsConstants::INPUT_ORIGIN_COUNT), Ref<Image>());
++	ERR_FAIL_COND_V(p_size < GLYPH_SIZE_SMALL || p_size >= GLYPH_SIZE_MAX, Ref<Image>());
++
+ 	int theme = p_glyphs_style & 0b11;
+ 	int abxy_overrides = p_glyphs_style & 0b110000;
+ 	abxy_overrides = abxy_overrides >> 4;
+diff --git a/modules/rmlui/backend/godot_rmlui_layers.cpp b/modules/rmlui/backend/godot_rmlui_layers.cpp
+index 7c1a1726e8..32de49bd22 100644
+--- a/modules/rmlui/backend/godot_rmlui_layers.cpp
++++ b/modules/rmlui/backend/godot_rmlui_layers.cpp
+@@ -41,19 +41,11 @@ void GodotRmlUiLayers::recreate_shared_textures() {
+ void GodotRmlUiLayers::clear_layers() {
+     DEV_ASSERT(layer_stack.is_empty());
+     RD *rd = RD::get_singleton();
+-    if (shared_stencil_buffer.is_valid()) {
+-        rd->free_rid(shared_stencil_buffer);
+-        shared_stencil_buffer = RID();
+-    }
+-
+-    if (resolve_intermediary_buffer.is_valid()) {
+-        rd->free_rid(resolve_intermediary_buffer);
+-        resolve_intermediary_buffer = RID();
+-    }
+     for (Layer * layer : allocated_layers) {
+         if (!layer->framebuffer.has_value()) {
+             continue;
+         }
++        rd->free_rid(layer->framebuffer->framebuffer);
+         rd->free_rid(layer->framebuffer->color_texture);
+         layer->framebuffer.reset();
+     }
+@@ -62,19 +54,33 @@ void GodotRmlUiLayers::clear_layers() {
+         if (!layer.framebuffer.has_value()) {
+             continue;
+         }
++        rd->free_rid(layer.framebuffer->framebuffer);
+         rd->free_rid(layer.framebuffer->color_texture);
+         layer.framebuffer.reset();
+     }
++
++    if (shared_stencil_buffer.is_valid()) {
++        rd->free_rid(shared_stencil_buffer);
++        shared_stencil_buffer = RID();
++    }
++
++    if (resolve_intermediary_buffer.is_valid()) {
++        rd->free_rid(resolve_intermediary_buffer);
++        resolve_intermediary_buffer = RID();
++    }
+ }
+ 
+ void GodotRmlUiLayers::frame_start(RID p_out_framebuffer_id) {
+-    framebuffer = p_out_framebuffer_id;
+-    
+-    if (p_out_framebuffer_id != framebuffer || out_fb_format != RD::get_singleton()->framebuffer_get_format(p_out_framebuffer_id)) {
++    RD *rd = RD::get_singleton();
++    const RD::FramebufferFormatID new_fb_format = rd->framebuffer_get_format(p_out_framebuffer_id);
++    if (p_out_framebuffer_id != framebuffer || out_fb_format != new_fb_format) {
++        if (framebuffer.is_valid() && rd->framebuffer_is_valid(framebuffer)) {
++            rd->framebuffer_set_invalidation_callback(framebuffer, nullptr, nullptr);
++        }
+         framebuffer = p_out_framebuffer_id;
+-        out_fb_format = RD::get_singleton()->framebuffer_get_format(p_out_framebuffer_id);
++        out_fb_format = new_fb_format;
+         clear_layers();
+-        RD::get_singleton()->framebuffer_set_invalidation_callback(p_out_framebuffer_id, &GodotRmlUiLayers::_fb_invalidation, this);
++        rd->framebuffer_set_invalidation_callback(p_out_framebuffer_id, &GodotRmlUiLayers::_fb_invalidation, this);
+         
+         RD::AttachmentFormat color_attachment_format;
+         color_attachment_format.format = RenderingDeviceCommons::DATA_FORMAT_R8G8B8A8_UNORM;
+@@ -238,4 +244,11 @@ RID GodotRmlUiLayers::backbuffer_get_color_texture(int p_idx) const {
+ 
+ GodotRmlUiLayers::~GodotRmlUiLayers() {
+     clear_layers();
++    if (framebuffer.is_valid() && RD::get_singleton()->framebuffer_is_valid(framebuffer)) {
++        RD::get_singleton()->framebuffer_set_invalidation_callback(framebuffer, nullptr, nullptr);
++    }
++    for (Layer *layer : allocated_layers) {
++        memdelete(layer);
++    }
++    allocated_layers.clear();
+ }
+diff --git a/modules/rmlui/rmlui_singleton.cpp b/modules/rmlui/rmlui_singleton.cpp
+index dc14826d49..06fe88ac14 100644
+--- a/modules/rmlui/rmlui_singleton.cpp
++++ b/modules/rmlui/rmlui_singleton.cpp
+@@ -85,6 +85,7 @@ RmlUiSingleton *RmlUiSingleton::get_singleton()
+ RID RmlUiSingleton::create_document_from_path(const String &p_path) {
+     RmlDocument doc;
+     doc.document = context->LoadDocument(from_godot(p_path));
++    ERR_FAIL_NULL_V_MSG(doc.document, RID(), vformat("Failed to load RmlUi document: %s", p_path));
+     RID rid = document_owner.allocate_rid();
+     document_owner.initialize_rid(rid, doc);
+     doc.document->Show();
+diff --git a/modules/shinobu/shinobu.cpp b/modules/shinobu/shinobu.cpp
+index e164d87181..cc23d29c89 100644
+--- a/modules/shinobu/shinobu.cpp
++++ b/modules/shinobu/shinobu.cpp
+@@ -209,7 +209,7 @@ Error Shinobu::initialize(ma_backend forced_backend) {
+ 	device_config.wasapi.noAutoConvertSRC = true;
+ 
+ 	ma_backend *backends = NULL;
+-	uint64_t backend_count = 0;
++	ma_uint32 backend_count = 0;
+ 
+ 	if (backend_to_force != ma_backend_null) {
+ 		backend_count = 1;
+@@ -221,10 +221,9 @@ Error Shinobu::initialize(ma_backend forced_backend) {
+ 	ctx_config.allocationCallbacks.onMalloc = &ma_malloc_godot;
+ 	ctx_config.allocationCallbacks.onRealloc = &ma_realloc_godot;
+ 
+-	result = ma_context_init(backends, 1, &ctx_config, &context);
+-	MA_ERR_RET(result, "Context init failed");
+-
++	result = ma_context_init(backends, backend_count, &ctx_config, &context);
+ 	delete[] backends;
++	MA_ERR_RET(result, "Context init failed");
+ 
+ 	result = ma_device_init(&context, &device_config, &device);
+ 	MA_ERR_RET(result, "Device init failed");
+@@ -244,7 +243,7 @@ Error Shinobu::initialize(ma_backend forced_backend) {
+ 	/*
+ 	Custom backend vtables
+ 	*/
+-	ma_decoding_backend_vtable *pCustomBackendVTables[] = {
++	static ma_decoding_backend_vtable *pCustomBackendVTables[] = {
+ 		&g_ma_decoding_backend_vtable_libvorbis
+ 	};
+ 
+@@ -294,26 +293,32 @@ ma_engine *Shinobu::get_engine() {
+ }
+ 
+ Ref<ShinobuSoundSourceMemory> Shinobu::register_sound_from_memory(String m_name_hint, PackedByteArray m_data) {
++	ERR_FAIL_COND_V(!initialized, Ref<ShinobuSoundSourceMemory>());
+ 	Ref<ShinobuSoundSourceMemory> source;
+ 	source.instantiate(m_name_hint, m_data);
+ 	return source;
+ }
+ 
+ Ref<ShinobuGroup> Shinobu::create_group(String m_group_name, Ref<ShinobuGroup> m_parent_group) {
++	ERR_FAIL_COND_V(!initialized, Ref<ShinobuGroup>());
+ 	Ref<ShinobuGroup> out_group = memnew(ShinobuGroup(m_group_name, m_parent_group));
++	ERR_FAIL_COND_V(out_group->get_group() == nullptr, Ref<ShinobuGroup>());
+ 	groups.push_back(out_group);
+ 	return out_group;
+ }
+ 
+ Ref<ShinobuSpectrumAnalyzerEffect> Shinobu::instantiate_spectrum_analyzer_effect() {
++	ERR_FAIL_COND_V(!initialized, Ref<ShinobuSpectrumAnalyzerEffect>());
+ 	return memnew(ShinobuSpectrumAnalyzerEffect(2));
+ }
+ 
+ Ref<ShinobuPitchShiftEffect> Shinobu::instantiate_pitch_shift() {
++	ERR_FAIL_COND_V(!initialized, Ref<ShinobuPitchShiftEffect>());
+ 	return memnew(ShinobuPitchShiftEffect(2));
+ }
+ 
+ Ref<ShinobuChannelRemapEffect> Shinobu::instantiate_channel_remap(uint32_t channel_count_in, uint32_t channel_count_out) {
++	ERR_FAIL_COND_V(!initialized, Ref<ShinobuChannelRemapEffect>());
+ 	return memnew(ShinobuChannelRemapEffect(channel_count_in, channel_count_out));
+ }
+ 
+@@ -370,9 +375,12 @@ uint64_t Shinobu::get_actual_buffer_size() const {
+ 
+ Shinobu::~Shinobu() {
+ 	if (initialized) {
++		groups.clear();
++		initialized = false;
+ 		ma_engine_uninit(&engine);
+ 		ma_resource_manager_uninit(&resource_manager);
+ 		ma_device_uninit(&device);
+ 		ma_context_uninit(&context);
+ 	}
+-}
+\ No newline at end of file
++	singleton = nullptr;
++}
+diff --git a/modules/shinobu/shinobu.h b/modules/shinobu/shinobu.h
+index 8c98d90247..5c012211bb 100644
+--- a/modules/shinobu/shinobu.h
++++ b/modules/shinobu/shinobu.h
+@@ -43,6 +43,7 @@ protected:
+ 
+ public:
+ 	_FORCE_INLINE_ static Shinobu *get_singleton() { return singleton; }
++	_FORCE_INLINE_ bool is_initialized() const { return initialized; }
+ 
+ 	String get_initialization_error() const;
+ 
+diff --git a/modules/shinobu/shinobu_effects.cpp b/modules/shinobu/shinobu_effects.cpp
+index 046b2a6286..58866213d9 100644
+--- a/modules/shinobu/shinobu_effects.cpp
++++ b/modules/shinobu/shinobu_effects.cpp
+@@ -13,10 +13,12 @@ void ShinobuEffect::_bind_methods() {
+ }
+ 
+ Error ShinobuEffect::connect_to_effect(Ref<ShinobuEffect> m_effect) {
++	ERR_FAIL_COND_V(m_effect.is_null() || m_effect->get_node() == nullptr, ERR_INVALID_PARAMETER);
+ 	return connect_to_node(m_effect->get_node());
+ }
+ 
+ Error ShinobuEffect::connect_to_group(Ref<ShinobuGroup> m_group) {
++	ERR_FAIL_COND_V(m_group.is_null() || m_group->get_group() == nullptr, ERR_INVALID_PARAMETER);
+ 	return connect_to_node(m_group->get_group());
+ }
+ 
+@@ -26,6 +28,8 @@ Error ShinobuEffect::connect_to_endpoint() {
+ }
+ 
+ Error ShinobuEffect::connect_to_node(ma_node *m_node) {
++	ERR_FAIL_NULL_V(m_node, ERR_INVALID_PARAMETER);
++	ERR_FAIL_NULL_V(get_node(), ERR_UNCONFIGURED);
+ 	MA_ERR_RET(ma_node_attach_output_bus(get_node(), 0, m_node, 0), "Error connecting group to effect");
+ 	return OK;
+ }
+@@ -35,6 +39,7 @@ ShinobuChannelRemapEffect::ShinobuChannelRemapEffect(uint32_t in_channel_count,
+ 	ma_channel_remap_node_config mapNodeConfig = ma_channel_remap_node_config_init(ma_engine_get_sample_rate(engine), in_channel_count, out_channel_count);
+ 	ma_result result = ma_channel_remap_node_init(ma_engine_get_node_graph(engine), &mapNodeConfig, NULL, &remap_node);
+ 	MA_ERR(result, "Error creating channel remap effect");
++	initialized = result == MA_SUCCESS;
+ }
+ 
+ void ShinobuChannelRemapEffect::_bind_methods() {
+@@ -42,15 +47,18 @@ void ShinobuChannelRemapEffect::_bind_methods() {
+ }
+ 
+ void ShinobuChannelRemapEffect::set_weight(uint8_t channel_in, uint8_t channel_out, float weight) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_channel_remap_node_set_weight(&remap_node, channel_in, channel_out, weight);
+ }
+ 
+ ma_node *ShinobuChannelRemapEffect::get_node() {
+-	return &remap_node;
++	return initialized ? &remap_node : nullptr;
+ }
+ 
+ ShinobuChannelRemapEffect::~ShinobuChannelRemapEffect() {
+-	ma_channel_remap_node_uninit(&remap_node, NULL);
++	if (initialized && Shinobu::get_singleton() && Shinobu::get_singleton()->is_initialized()) {
++		ma_channel_remap_node_uninit(&remap_node, NULL);
++	}
+ }
+ 
+ void ShinobuPitchShiftEffect::_bind_methods() {
+@@ -60,15 +68,17 @@ void ShinobuPitchShiftEffect::_bind_methods() {
+ }
+ 
+ void ShinobuPitchShiftEffect::set_pitch_scale(float m_pitch_scale) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_pitch_shift_node_set_pitch_scale(&pitch_shift_node, m_pitch_scale);
+ }
+ 
+ float ShinobuPitchShiftEffect::get_pitch_scale() {
++	ERR_FAIL_COND_V(!initialized, 1.0f);
+ 	return ma_pitch_shift_node_get_pitch_scale(&pitch_shift_node);
+ }
+ 
+ ma_node *ShinobuPitchShiftEffect::get_node() {
+-	return &pitch_shift_node;
++	return initialized ? &pitch_shift_node : nullptr;
+ }
+ 
+ ShinobuPitchShiftEffect::ShinobuPitchShiftEffect(uint32_t channel_count) {
+@@ -76,10 +86,13 @@ ShinobuPitchShiftEffect::ShinobuPitchShiftEffect(uint32_t channel_count) {
+ 	ma_pitch_shift_node_config pitch_shift_config = ma_pitch_shift_node_config_init(ma_engine_get_sample_rate(engine));
+ 	ma_result result = ma_pitch_shift_node_init(ma_engine_get_node_graph(engine), &pitch_shift_config, NULL, &pitch_shift_node);
+ 	MA_ERR(result, "Error creating pitch shift effect");
++	initialized = result == MA_SUCCESS;
+ }
+ 
+ ShinobuPitchShiftEffect::~ShinobuPitchShiftEffect() {
+-	ma_pitch_shift_node_uninit(&pitch_shift_node, NULL);
++	if (initialized && Shinobu::get_singleton() && Shinobu::get_singleton()->is_initialized()) {
++		ma_pitch_shift_node_uninit(&pitch_shift_node, NULL);
++	}
+ }
+ 
+ ShinobuSpectrumAnalyzerEffect::ShinobuSpectrumAnalyzerEffect(uint32_t m_channel_count) {
+@@ -87,6 +100,7 @@ ShinobuSpectrumAnalyzerEffect::ShinobuSpectrumAnalyzerEffect(uint32_t m_channel_
+ 	ma_spectrum_analyzer_config spectrum_config = ma_spectrum_analyzer_config_init(ma_engine_get_sample_rate(engine));
+ 	ma_result result = ma_spectrum_analyzer_node_init(ma_engine_get_node_graph(engine), &spectrum_config, NULL, &analyzer_node);
+ 	MA_ERR(result, "Error creating spectrum analyzer effect");
++	initialized = result == MA_SUCCESS;
+ }
+ void ShinobuSpectrumAnalyzerEffect::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("get_magnitude_for_frequency_range", "begin", "end", "mode"), &ShinobuSpectrumAnalyzerEffect::get_magnitude_for_frequency_range, DEFVAL(MAGNITUDE_MAX));
+@@ -94,14 +108,17 @@ void ShinobuSpectrumAnalyzerEffect::_bind_methods() {
+ 	BIND_ENUM_CONSTANT(MAGNITUDE_MAX);
+ }
+ ma_node *ShinobuSpectrumAnalyzerEffect::get_node() {
+-	return &analyzer_node;
++	return initialized ? &analyzer_node : nullptr;
+ }
+ 
+ Vector2 ShinobuSpectrumAnalyzerEffect::get_magnitude_for_frequency_range(float m_begin, float m_end, ma_spectrum_magnitude_mode mode) {
++	ERR_FAIL_COND_V(!initialized, Vector2());
+ 	MagnitudeResult res = ma_spectrum_analyzer_get_magnitude_for_frequency_range(m_begin, m_end, mode, &analyzer_node);
+ 	return Vector2(res.l, res.r);
+ }
+ 
+ ShinobuSpectrumAnalyzerEffect::~ShinobuSpectrumAnalyzerEffect() {
+-	ma_spectrum_analyzer_node_uninit(&analyzer_node, NULL);
+-}
+\ No newline at end of file
++	if (initialized && Shinobu::get_singleton() && Shinobu::get_singleton()->is_initialized()) {
++		ma_spectrum_analyzer_node_uninit(&analyzer_node, NULL);
++	}
++}
+diff --git a/modules/shinobu/shinobu_effects.h b/modules/shinobu/shinobu_effects.h
+index 24e5fd424a..62fc5151ab 100644
+--- a/modules/shinobu/shinobu_effects.h
++++ b/modules/shinobu/shinobu_effects.h
+@@ -28,7 +28,8 @@ public:
+ 
+ class ShinobuChannelRemapEffect : public ShinobuEffect {
+ 	GDCLASS(ShinobuChannelRemapEffect, ShinobuEffect);
+-	ma_channel_remap_node remap_node;
++	ma_channel_remap_node remap_node = {};
++	bool initialized = false;
+ 
+ protected:
+ 	static void _bind_methods();
+@@ -43,7 +44,8 @@ public:
+ 
+ class ShinobuPitchShiftEffect : public ShinobuEffect {
+ 	GDCLASS(ShinobuPitchShiftEffect, ShinobuEffect);
+-	ma_pitch_shift_node pitch_shift_node;
++	ma_pitch_shift_node pitch_shift_node = {};
++	bool initialized = false;
+ 
+ protected:
+ 	static void _bind_methods();
+@@ -60,7 +62,8 @@ public:
+ 
+ class ShinobuSpectrumAnalyzerEffect : public ShinobuEffect {
+ 	GDCLASS(ShinobuSpectrumAnalyzerEffect, ShinobuEffect);
+-	ma_spectrum_analyzer_node analyzer_node;
++	ma_spectrum_analyzer_node analyzer_node = {};
++	bool initialized = false;
+ 
+ protected:
+ 	static void _bind_methods();
+diff --git a/modules/shinobu/shinobu_group.cpp b/modules/shinobu/shinobu_group.cpp
+index bec0512d5b..7003b70ce6 100644
+--- a/modules/shinobu/shinobu_group.cpp
++++ b/modules/shinobu/shinobu_group.cpp
+@@ -12,30 +12,36 @@ void ShinobuGroup::_bind_methods() {
+ }
+ 
+ ma_sound_group *ShinobuGroup::get_group() {
+-	return &group;
++	return initialized ? &group : nullptr;
+ }
+ 
+ void ShinobuGroup::set_volume(float m_linear_volume) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_group_set_volume(&group, m_linear_volume);
+ }
+ 
+ float ShinobuGroup::get_volume() const {
++	ERR_FAIL_COND_V(!initialized, 0.0f);
+ 	return ma_sound_group_get_volume(&group);
+ }
+ 
+ Error ShinobuGroup::connect_to_endpoint() {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
+ 	ma_engine *engine = Shinobu::get_singleton()->get_engine();
+ 	MA_ERR_RET(ma_node_attach_output_bus(&group, 0, ma_engine_get_endpoint(engine), 0), "Error connecting group to endpoint");
+ 	return OK;
+ }
+ 
+ Error ShinobuGroup::connect_to_effect(Ref<ShinobuEffect> m_effect) {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
++	ERR_FAIL_COND_V(m_effect.is_null() || m_effect->get_node() == nullptr, ERR_INVALID_PARAMETER);
+ 	MA_ERR_RET(ma_node_attach_output_bus(&group, 0, m_effect->get_node(), 0), "Error connecting group to effect");
+ 	return OK;
+ }
+ 
+ ShinobuGroup::ShinobuGroup(String m_group_name, Ref<ShinobuGroup> m_parent_group) {
+ 	ma_engine *engine = Shinobu::get_singleton()->get_engine();
++	this->parent_group = m_parent_group;
+ 
+ 	ma_sound_group *parent_group = nullptr;
+ 
+@@ -43,9 +49,13 @@ ShinobuGroup::ShinobuGroup(String m_group_name, Ref<ShinobuGroup> m_parent_group
+ 		parent_group = m_parent_group->get_group();
+ 	}
+ 
+-	MA_ERR(ma_sound_group_init(engine, 0, parent_group, &group), "Error creating group");
++	ma_result result = ma_sound_group_init(engine, 0, parent_group, &group);
++	MA_ERR(result, "Error creating group");
++	initialized = result == MA_SUCCESS;
+ }
+ 
+ ShinobuGroup::~ShinobuGroup() {
+-	ma_sound_group_uninit(&group);
+-}
+\ No newline at end of file
++	if (initialized && Shinobu::get_singleton() && Shinobu::get_singleton()->is_initialized()) {
++		ma_sound_group_uninit(&group);
++	}
++}
+diff --git a/modules/shinobu/shinobu_group.h b/modules/shinobu/shinobu_group.h
+index d594ebde4a..eabfeffa2c 100644
+--- a/modules/shinobu/shinobu_group.h
++++ b/modules/shinobu/shinobu_group.h
+@@ -12,7 +12,9 @@ class ShinobuGroup : public RefCounted {
+ 	GDCLASS(ShinobuGroup, RefCounted);
+ 	String name;
+ 	String error_message;
+-	ma_sound_group group;
++	ma_sound_group group = {};
++	Ref<ShinobuGroup> parent_group;
++	bool initialized = false;
+ 
+ protected:
+ 	static void _bind_methods();
+diff --git a/modules/shinobu/shinobu_sound_player.cpp b/modules/shinobu/shinobu_sound_player.cpp
+index f690523538..0ee3b5e375 100644
+--- a/modules/shinobu/shinobu_sound_player.cpp
++++ b/modules/shinobu/shinobu_sound_player.cpp
+@@ -29,33 +29,40 @@ void ShinobuSoundPlayer::_bind_methods() {
+ }
+ 
+ Error ShinobuSoundPlayer::start() {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
+ 	MA_ERR_RET(ma_sound_start(&sound), "Error starting sound");
+ 	return OK;
+ }
+ 
+ Error ShinobuSoundPlayer::stop() {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
+ 	MA_ERR_RET(ma_sound_stop(&sound), "Error stopping sound");
+ 	return OK;
+ }
+ 
+ void ShinobuSoundPlayer::set_pitch_scale(float m_pitch_scale) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_set_pitch(&sound, m_pitch_scale);
+ }
+ 
+ float ShinobuSoundPlayer::get_pitch_scale() {
++	ERR_FAIL_COND_V(!initialized, 1.0f);
+ 	return ma_sound_get_pitch(&sound);
+ }
+ 
+ void ShinobuSoundPlayer::schedule_start_time(uint64_t m_global_time_msec) {
++	ERR_FAIL_COND(!initialized);
+ 	start_time_msec = m_global_time_msec;
+ 	ma_sound_set_start_time_in_milliseconds(&sound, m_global_time_msec);
+ }
+ 
+ void ShinobuSoundPlayer::schedule_stop_time(uint64_t m_global_time_msec) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_set_stop_time_in_milliseconds(&sound, m_global_time_msec);
+ }
+ 
+ int64_t ShinobuSoundPlayer::get_playback_position_nsec() {
++	ERR_FAIL_COND_V(!initialized, 0);
+ 	Ref<ShinobuClock> clock = Shinobu::get_singleton()->get_clock();
+ 	ma_engine *engine = Shinobu::get_singleton()->get_engine();
+ 
+@@ -94,46 +101,58 @@ int64_t ShinobuSoundPlayer::get_playback_position_msec() {
+ }
+ 
+ bool ShinobuSoundPlayer::is_at_stream_end() const {
++	ERR_FAIL_COND_V(!initialized, true);
+ 	return (bool)ma_sound_at_end(&sound);
+ }
+ 
+ bool ShinobuSoundPlayer::is_playing() const {
++	ERR_FAIL_COND_V(!initialized, false);
+ 	return (bool)ma_sound_is_playing(&sound);
+ }
+ 
+ void ShinobuSoundPlayer::set_volume(float m_linear_volume) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_set_volume(&sound, m_linear_volume);
+ }
+ 
+ float ShinobuSoundPlayer::get_volume() const {
++	ERR_FAIL_COND_V(!initialized, 0.0f);
+ 	return ma_sound_get_volume(&sound);
+ }
+ 
+ void ShinobuSoundPlayer::set_looping_enabled(bool m_looping) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_set_looping(&sound, m_looping);
+ }
+ 
+ bool ShinobuSoundPlayer::is_looping_enabled() const {
++	ERR_FAIL_COND_V(!initialized, false);
+ 	return (bool)ma_sound_is_looping(&sound);
+ }
+ 
+ Error ShinobuSoundPlayer::connect_sound_to_effect(Ref<ShinobuEffect> m_effect) {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
++	ERR_FAIL_COND_V(m_effect.is_null() || m_effect->get_node() == nullptr, ERR_INVALID_PARAMETER);
+ 	MA_ERR_RET(ma_node_attach_output_bus(&sound, 0, m_effect->get_node(), 0), "Error attaching sound to effect");
+ 	return OK;
+ }
+ 
+ uint64_t ShinobuSoundPlayer::get_channel_count() {
++	ERR_FAIL_COND_V(!initialized, 0);
+ 	ma_uint32 channel_count;
+ 	ma_sound_get_data_format(&sound, NULL, &channel_count, NULL, NULL, 0);
+ 	return channel_count;
+ }
+ 
+ Error ShinobuSoundPlayer::connect_sound_to_group(Ref<ShinobuGroup> m_group) {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
++	ERR_FAIL_COND_V(m_group.is_null() || m_group->get_group() == nullptr, ERR_INVALID_PARAMETER);
+ 	MA_ERR_RET(ma_node_attach_output_bus(&sound, 0, m_group->get_group(), 0), "Error attaching sound to group");
+ 	return OK;
+ }
+ 
+ void ShinobuSoundPlayer::fade(int p_duration_ms, float p_volume_begin, float p_volume_end) {
++	ERR_FAIL_COND(!initialized);
+ 	ma_sound_set_fade_in_milliseconds(&sound, p_volume_begin, p_volume_end, p_duration_ms);
+ }
+ 
+@@ -154,6 +173,7 @@ void ShinobuSoundPlayer::_notification(int p_notification) {
+ }
+ 
+ Error ShinobuSoundPlayer::seek(int64_t to_time_msec) {
++	ERR_FAIL_COND_V(!initialized, ERR_UNCONFIGURED);
+ 	// Sound MUST be stopped before seeking or we crash
+ 	if (ma_sound_is_playing(&sound) == MA_TRUE) {
+ 		ma_sound_stop(&sound);
+@@ -166,6 +186,7 @@ Error ShinobuSoundPlayer::seek(int64_t to_time_msec) {
+ }
+ 
+ uint64_t ShinobuSoundPlayer::get_length_msec() {
++	ERR_FAIL_COND_V(!initialized, 0);
+ 	if (cached_length != -1) {
+ 		return cached_length;
+ 	}
+@@ -182,10 +203,13 @@ uint64_t ShinobuSoundPlayer::get_length_msec() {
+ }
+ 
+ ShinobuSoundPlayer::ShinobuSoundPlayer(Ref<ShinobuSoundSource> m_sound_source, Ref<ShinobuGroup> m_group, bool m_use_source_channel_count) {
+-	m_sound_source->instantiate_sound(m_group, m_use_source_channel_count, &sound);
++	ERR_FAIL_COND(m_sound_source.is_null());
++	initialized = m_sound_source->instantiate_sound(m_group, m_use_source_channel_count, &sound) == OK;
+ 	sound_source = m_sound_source;
+ }
+ 
+ ShinobuSoundPlayer::~ShinobuSoundPlayer() {
+-	ma_sound_uninit(&sound);
+-}
+\ No newline at end of file
++	if (initialized && Shinobu::get_singleton() && Shinobu::get_singleton()->is_initialized()) {
++		ma_sound_uninit(&sound);
++	}
++}
+diff --git a/modules/shinobu/shinobu_sound_player.h b/modules/shinobu/shinobu_sound_player.h
+index e771b5f1a4..60100567d6 100644
+--- a/modules/shinobu/shinobu_sound_player.h
++++ b/modules/shinobu/shinobu_sound_player.h
+@@ -14,7 +14,8 @@ class ShinobuSoundPlayer : public Node {
+ 	// Forward declare shinobu sound source
+ 
+ 	Ref<ShinobuSoundSource> sound_source;
+-	ma_sound sound;
++	ma_sound sound = {};
++	bool initialized = false;
+ 	String error_message;
+ 	uint64_t start_time_msec = 0;
+ 	uint64_t cached_length = -1;
+diff --git a/modules/shinobu/shinobu_sound_source.cpp b/modules/shinobu/shinobu_sound_source.cpp
+index 3ce8c05027..0a489f2d28 100644
+--- a/modules/shinobu/shinobu_sound_source.cpp
++++ b/modules/shinobu/shinobu_sound_source.cpp
+@@ -15,6 +15,7 @@ ShinobuSoundSource::ShinobuSoundSource(String m_name) {
+ }
+ 
+ float ShinobuSoundSource::ebur128_get_loudness() {
++	ERR_FAIL_COND_V(!Shinobu::get_singleton() || !Shinobu::get_singleton()->is_initialized(), 0.0f);
+ 	uint64_t start = OS::get_singleton()->get_ticks_usec();
+ 	ma_sound sound;
+ 	ma_format format;
+@@ -23,6 +24,10 @@ float ShinobuSoundSource::ebur128_get_loudness() {
+ 	ERR_FAIL_COND_V(instantiate_sound(Ref<ShinobuGroup>(), true, &sound) != OK, 0.0f);
+ 	ma_sound_get_data_format(&sound, &format, &channel_count, &sample_rate, nullptr, 0);
+ 	ebur128_state *state = ebur128_init(channel_count, sample_rate, EBUR128_MODE_I);
++	if (state == nullptr) {
++		ma_sound_uninit(&sound);
++		ERR_FAIL_V(0.0f);
++	}
+ 
+ 	const uint64_t FRAMES_PER_CHUNK = 300000;
+ 	Vector<float> chunk_data;
+@@ -45,12 +50,15 @@ float ShinobuSoundSource::ebur128_get_loudness() {
+ }
+ 
+ uint32_t ShinobuSoundSource::get_channel_count() const {
++	ERR_FAIL_COND_V(!Shinobu::get_singleton() || !Shinobu::get_singleton()->is_initialized(), 0);
+ 	uint32_t channel_count;
+ 	// data sources cannot be reused, so this is the best we can do
+-	ma_resource_manager_data_source source;
+-	ma_resource_manager_data_source_init(ma_engine_get_resource_manager(Shinobu::get_singleton()->get_engine()), name.utf8().get_data(), 0, nullptr, &source);
+-	ma_resource_manager_data_source_get_data_format(&source, nullptr, &channel_count, nullptr, nullptr, 0);
++	ma_resource_manager_data_source source = {};
++	ma_result init_result = ma_resource_manager_data_source_init(ma_engine_get_resource_manager(Shinobu::get_singleton()->get_engine()), name.utf8().get_data(), 0, nullptr, &source);
++	ERR_FAIL_COND_V(init_result != MA_SUCCESS, 0);
++	ma_result format_result = ma_resource_manager_data_source_get_data_format(&source, nullptr, &channel_count, nullptr, nullptr, 0);
+ 	ma_resource_manager_data_source_uninit(&source);
++	ERR_FAIL_COND_V(format_result != MA_SUCCESS, 0);
+ 	return channel_count;
+ }
+ 
+@@ -67,12 +75,17 @@ uint64_t ShinobuSoundSource::get_fixed_length() const {
+ }
+ 
+ ShinobuSoundPlayer *ShinobuSoundSource::instantiate(Ref<ShinobuGroup> m_group, bool m_use_source_channel_count) {
++	ERR_FAIL_COND_V(!Shinobu::get_singleton() || !Shinobu::get_singleton()->is_initialized(), nullptr);
++	ERR_FAIL_COND_V(!m_use_source_channel_count && m_group.is_null(), nullptr);
+ 	return memnew(ShinobuSoundPlayer(this, m_group, m_use_source_channel_count));
+ }
+ 
+ ShinobuSoundSource::~ShinobuSoundSource() {}
+ 
+ Error ShinobuSoundSourceMemory::instantiate_sound(Ref<ShinobuGroup> m_group, bool use_source_channel_count, ma_sound *p_sound) {
++	ERR_FAIL_NULL_V(p_sound, ERR_INVALID_PARAMETER);
++	ERR_FAIL_COND_V(!Shinobu::get_singleton() || !Shinobu::get_singleton()->is_initialized(), ERR_UNCONFIGURED);
++	ERR_FAIL_COND_V(!use_source_channel_count && (m_group.is_null() || m_group->get_group() == nullptr), ERR_INVALID_PARAMETER);
+ 	ma_sound_config config = ma_sound_config_init();
+ 	CharString string_data = name.utf8();
+ 	config.pFilePath = string_data.ptr();
+@@ -96,9 +109,13 @@ ShinobuSoundSourceMemory::ShinobuSoundSourceMemory(String m_name, PackedByteArra
+ 	ma_engine *engine = Shinobu::get_singleton()->get_engine();
+ 	name = vformat("%s_%d", name, Shinobu::get_singleton()->get_inc_sound_source_uid());
+ 	result = ma_resource_manager_register_encoded_data(ma_engine_get_resource_manager(engine), name.utf8().get_data(), (void *)data.ptr(), data.size());
++	MA_ERR(result, "Error registering sound data");
+ }
+ 
+ ShinobuSoundSourceMemory::~ShinobuSoundSourceMemory() {
++	if (result != MA_SUCCESS || !Shinobu::get_singleton() || !Shinobu::get_singleton()->is_initialized()) {
++		return;
++	}
+ 	ma_engine *engine = Shinobu::get_singleton()->get_engine();
+ 	ma_resource_manager_unregister_data(ma_engine_get_resource_manager(engine), name.utf8().get_data());
+-}
+\ No newline at end of file
++}
+diff --git a/modules/shinobu/shinobu_sound_source.h b/modules/shinobu/shinobu_sound_source.h
+index 51c11109d7..8134700030 100644
+--- a/modules/shinobu/shinobu_sound_source.h
++++ b/modules/shinobu/shinobu_sound_source.h
+@@ -17,7 +17,7 @@ class ShinobuSoundSource : public RefCounted {
+ protected:
+ 	String error_message;
+ 	String name;
+-	ma_result result;
++	ma_result result = MA_ERROR;
+ 
+ 	static void _bind_methods();
+ 
+diff --git a/modules/steamworks/input_glyphs_steamworks.cpp b/modules/steamworks/input_glyphs_steamworks.cpp
+index 22a296c6bb..8544bda738 100644
+--- a/modules/steamworks/input_glyphs_steamworks.cpp
++++ b/modules/steamworks/input_glyphs_steamworks.cpp
+@@ -104,12 +104,13 @@ SWC::InputActionOrigin HBSteamworksInputGlyphsSource::origin_to_steamworks_xbox_
+ 	if (p_input_origin == InputGlyphsConstants::INPUT_ORIGIN_INVALID) {
+ 		return SWC::InputActionOrigin::INPUT_ACTION_ORIGIN_NONE;
+ 	}
++	ERR_FAIL_COND_V(p_input_origin < 0 || p_input_origin >= InputGlyphsConstants::INPUT_ORIGIN_COUNT, SWC::InputActionOrigin::INPUT_ACTION_ORIGIN_NONE);
+ 	return __origin_to_teamworks_xbox_origin_lut[p_input_origin];
+ }
+ 
+ SWC::SteamInputType HBSteamworksInputGlyphsSource::input_type_to_steamworks_input_type(const InputGlyphsConstants::InputType &p_input_type) {
+ 	// InputType matches ESteamInputType int eh steamworks SDK, so we just do a straight conversion
+-	ERR_FAIL_COND_V(p_input_type == InputGlyphsConstants::INPUT_TYPE_MAX, SWC::SteamInputType::STEAM_INPUT_TYPE_X_BOX_ONE_CONTROLLER);
++	ERR_FAIL_COND_V(p_input_type < 0 || p_input_type >= InputGlyphsConstants::INPUT_TYPE_MAX, SWC::SteamInputType::STEAM_INPUT_TYPE_X_BOX_ONE_CONTROLLER);
+ 	return __input_type_lut[p_input_type];
+ }
+ 
