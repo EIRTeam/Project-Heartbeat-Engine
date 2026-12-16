@@ -11,6 +11,18 @@
 #include "scene/gui/control.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_canvas_data_rd.h"
 
+// Internal node at the end of the root's children so it receives _input() before
+// regular nodes (SceneTree dispatches _input in reverse tree order).
+class RmlUiInputHandler : public Node {
+    GDCLASS(RmlUiInputHandler, Node);
+
+protected:
+    void _notification(int p_what);
+
+public:
+    virtual void input(const Ref<InputEvent> &p_event) override;
+};
+
 class RmlUiSingleton : public Object {
     GDCLASS(RmlUiSingleton, Object);
 
@@ -35,6 +47,7 @@ class RmlUiSingleton : public Object {
     static inline RmlUiSingleton *singleton = nullptr;
     Rml::Context *context = nullptr;
     RID canvas_item;
+    ObjectID input_handler;
 
     bool initialized = false;
 public:
@@ -43,7 +56,9 @@ public:
     void attach_document_to_control(const RID &p_document, Control *p_control);
     void free_document(const RID &p_document);
     void _draw_context_commands(RenderCanvasDataRD *p_data);
-    void _on_input(const Ref<InputEvent> &p_event);
+    // Returns true if RmlUi consumed the event.
+    bool _on_input(const Ref<InputEvent> &p_event);
+    void _on_mouse_exit();
     RmlUiSingleton();
     ~RmlUiSingleton();
 };

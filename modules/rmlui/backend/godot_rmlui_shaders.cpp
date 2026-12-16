@@ -23,7 +23,26 @@ const char *GodotRmlUiShaders::render_shader_2_str[] = {
     "blur"
 };
 
+RD::PipelineColorBlendState GodotRmlUiShaders::create_premultiplied_blend() {
+    // RmlUi emits premultiplied colors, so the source must not be multiplied by alpha again.
+    RD::PipelineColorBlendState::Attachment attachment;
+    attachment.enable_blend = true;
+    attachment.src_color_blend_factor = RD::BLEND_FACTOR_ONE;
+    attachment.dst_color_blend_factor = RD::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    attachment.color_blend_op = RD::BLEND_OP_ADD;
+    attachment.src_alpha_blend_factor = RD::BLEND_FACTOR_ONE;
+    attachment.dst_alpha_blend_factor = RD::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    attachment.alpha_blend_op = RD::BLEND_OP_ADD;
+
+    RD::PipelineColorBlendState blend_state;
+    blend_state.attachments.push_back(attachment);
+    return blend_state;
+}
+
 void GodotRmlUiShaders::initialize(RD::FramebufferFormatID p_fb_format, RD::VertexFormatID p_vertex_format) {
+    precompiled_fb_format = p_fb_format;
+    precompiled_vertex_format = p_vertex_format;
+
     Vector<String> variants;
     variants.push_back("");
 
@@ -68,7 +87,7 @@ void GodotRmlUiShaders::initialize(RD::FramebufferFormatID p_fb_format, RD::Vert
             bool enable_stencil_writes = i > RenderShaderVariant::SHADER_VARIANT_STENCIL_COMPARE;
             bool enable_stencil_test = i == RenderShaderVariant::SHADER_VARIANT_STENCIL_COMPARE;
             int dynamic_state_flags = 0;
-            RD::PipelineColorBlendState blend_state = enable_stencil_writes || i == SHADER_VARIANT_NORMAL_NO_BLEND ? RD::PipelineColorBlendState::create_disabled() : RD::PipelineColorBlendState::create_blend(1);
+            RD::PipelineColorBlendState blend_state = enable_stencil_writes || i == SHADER_VARIANT_NORMAL_NO_BLEND ? RD::PipelineColorBlendState::create_disabled() : create_premultiplied_blend();
 
             bool color_write_enabled = true;
 
@@ -146,9 +165,11 @@ RID GodotRmlUiShaders::get_compute_shader(const AvailableComputeShaderTypes p_sh
 RID GodotRmlUiShaders::get_render_pipeline(const AvailableRenderShaderTypes p_shader, const RenderShaderVariant p_variant, const RD::FramebufferFormatID p_fb_format, const RD::VertexFormatID p_vertex_format) {
 	ERR_FAIL_INDEX_V(p_shader, render_shaders.size(), RID());
 	ERR_FAIL_INDEX_V(p_variant, SHADER_VARIANT_MAX, RID());
-    RID pippaline = render_shaders[p_shader].precompiled_pipelines[p_variant];
+    if (p_fb_format == precompiled_fb_format && p_vertex_format == precompiled_vertex_format) {
+        return render_shaders[p_shader].precompiled_pipelines[p_variant];
+    }
 
-    return pippaline;
+    return render_shaders[p_shader].pipelines[p_variant].get_render_pipeline(p_vertex_format, p_fb_format);
 }
 
 RID GodotRmlUiShaders::get_render_shader(const AvailableRenderShaderTypes p_shader) {

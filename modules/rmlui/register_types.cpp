@@ -27,6 +27,7 @@ void initialize_rmlui_module(ModuleInitializationLevel p_level) {
     GDREGISTER_CLASS(RmlUiSpriteSheet);
     GDREGISTER_CLASS(RmlUiSpriteSheetTexture);
     GDREGISTER_ABSTRACT_CLASS(RmlUiSingleton);
+    GDREGISTER_INTERNAL_CLASS(RmlUiInputHandler);
 #ifdef TOOLS_ENABLED
     GDREGISTER_CLASS(RmlUiEditorPlugin);
     GDREGISTER_CLASS(RmlUiInspectorPlugin);

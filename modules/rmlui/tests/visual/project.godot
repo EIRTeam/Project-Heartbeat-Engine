@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="RmlUi issue 14 visual checks"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=960
+
+[rendering]
+renderer/rendering_method="forward_plus"

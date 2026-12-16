@@ -37,6 +37,10 @@ SConscript("backend/shaders/SCsub")
 env.modules_sources += thirdparty_obj
 
 env_rmlui.Prepend(CPPPATH=["thirdparty/RmlUi/Include"])
+
+if env["tests"]:
+    # Tests are compiled in the engine's test environment and include RmlUi headers.
+    env.Prepend(CPPPATH=[Dir("thirdparty/RmlUi/Include").abspath])
 sources = (Glob("*.cpp") + Glob("backend/*.cpp") + Glob("extra/*.cpp"))
 
 env_rmlui.add_source_files(module_obj, sources)

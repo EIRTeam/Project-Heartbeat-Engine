@@ -68,16 +68,23 @@ private:
 	};
 	
 	std::array<RenderShaderData, RENDER_SHADER_MAX> render_shaders;
+	RD::FramebufferFormatID precompiled_fb_format = 0;
+	RD::VertexFormatID precompiled_vertex_format = 0;
 public:
 	struct BlurPushConstant {
 		Vector2 texel_offset;
 		float weights[BLUR_NUM_WEIGHTS];
 		Vector2 tex_coord_min;
 		Vector2 tex_coord_max;
-		uint8_t padding[8];
+	};
+
+	struct PassthroughPushConstant {
+		float uv_scale[2];
+		float pad[2];
 	};
 
 	using RmluiPipelineID = uint64_t;
+	static RD::PipelineColorBlendState create_premultiplied_blend();
     void initialize(RD::FramebufferFormatID p_fb_format, RD::VertexFormatID p_vertex_format);
 	RID get_compute_pipeline(const AvailableComputeShaderTypes p_shader);
 	RID get_compute_shader(const AvailableComputeShaderTypes p_shader);

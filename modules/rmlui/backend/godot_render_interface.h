@@ -21,6 +21,8 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 
 	struct Texture {
 		Ref<Texture2D> texture_ref;
+		// Textures loaded through Godot have straight alpha and get premultiplied in the shader.
+		bool premultiply = false;
 	};
 
 	RD::VertexFormatID get_vertex_format() const;
@@ -45,10 +47,11 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 	virtual void ReleaseFilter(Rml::CompiledFilterHandle p_filter) override;
 
 
-	static constexpr int MAX_ELEMENT_TRANSFORMS = 128;
+	static constexpr uint32_t INITIAL_ELEMENT_TRANSFORM_CAPACITY = 128;
 
 	RID context_data_buffer;
 	RID element_transform_buffer;
+	uint32_t element_transform_buffer_capacity = 0;
 	Vector2i current_fb_size;
 
 	struct ContextUniform {
@@ -56,16 +59,20 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 	};
 
 	struct ElementTransform {
-		Projection transform;
+		// Column-major, matching GLSL's mat4.
+		float matrix[16];
 	};
 
-	ElementTransform element_transforms[MAX_ELEMENT_TRANSFORMS];
-	int element_transform_count = 0;
+	LocalVector<ElementTransform> element_transforms;
+
+	enum PushConstantFlags : uint32_t {
+		PUSH_CONSTANT_FLAG_PREMULTIPLY_TEXTURE = 1 << 0,
+	};
 
 	struct PushConstantData {
 		Vector2 translation;
 		int transform_index = -1;
-		uint8_t padding[4];
+		uint32_t flags = 0;
 	} push_constant_data;
 	bool push_constant_dirty = true;
 
@@ -148,7 +155,6 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 			bool enabled = false;
 			Rml::ClipMaskOperation operation;
 			int stencil_test_value = 0;
-			int stencil_write_value = 0;
 		} clip_mask_state;
 		RD::DrawListID draw_list = 0;
 		RID current_framebuffer;
@@ -167,7 +173,8 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 	
 	void end_draw_pass();
 	RID make_texture_uniform_set(RID p_texture, RID p_shader, int p_set = TEXTURE_SHADER_UNIFORM_SET_IDX) const;
-	void begin_draw_pass(RID p_frame_buffer, bool p_clear = false);
+	void begin_draw_pass(RID p_frame_buffer, std::optional<uint32_t> p_clear_stencil = std::nullopt);
+	void clear_stencil(uint32_t p_value);
 
 	void _ensure_in_draw_pass(RID p_frame_buffer);
 	void flush_element_transforms_buffer();
@@ -198,7 +205,7 @@ class RenderInterface_Godot_RD : public Rml::RenderInterface {
 	RID get_framebuffer() const;
 	RD::FramebufferFormatID get_final_framebuffer_format() const;
 	RD::FramebufferFormatID get_framebuffer_format() const;
-	void render_fullscreen_texture_quad(RID texture, Vector2 p_uv_scale = Vector2(1.0, 1.0), bool p_blend = false);
+	void render_fullscreen_texture_quad(RID p_texture, Vector2 p_uv_scale = Vector2(1.0, 1.0), bool p_blend = false);
 public:
 	void initialize();
 	void begin_frame();
